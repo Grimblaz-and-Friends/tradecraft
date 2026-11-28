@@ -813,7 +813,8 @@ def compose_prompt(metadata: dict, standard: str, diff_text: str | None, excerpt
             "## Flags\n" + _flag_form() + " Flag only what this change wrote: a line the diff adds or "
             "changes, or, where the diff only removes lines, the line just before or just after the "
             "removal, numbered as the file now stands. Older lines of a file the change only edits are not "
-            "flagged, even where they fall short of the standard, so a flag on such a file gives its lines. "
+            "flagged, even where they fall short of the standard, and a flag on such a file names the lines it "
+            "is about, since only a line the change wrote can stand. "
             "An `in-force-missing` or `dead-end-pointer` flag may also name a document a covered file points "
             "to, for a gap this change leaves there. With no flags, write the single word `none`. Each flag "
             "names a file in your root, and a flag on the diff names the changed file whose lines it shows."
@@ -823,10 +824,10 @@ def compose_prompt(metadata: dict, standard: str, diff_text: str | None, excerpt
     earlier = metadata.get("earlier_flags") or []
     parts = [
         opening,
-        "## What this reading is\n\nThis is a reread. The change was read whole earlier, its flags were "
-        "answered with fixes or accepted, and this reading checks those fixes and judges nothing else again. "
-        "Judge each earlier flag below against the code and documents as they now stand, and flag only the "
-        "marked lines.",
+        "## What this reading is\n\nThis is a reread. The change was read whole earlier, and the flags still "
+        "standing from that reading are listed below; this reading checks whether the change as it now stands "
+        "answers them, and judges nothing else again. Judge each earlier flag by the point its text makes, "
+        "against the code and documents as they now stand, and flag only the marked lines.",
         standard_part,
         "## The earlier flags\n\n" + ("\n".join(earlier_line(flag) for flag in earlier)
                                       + "\n\nAn earlier flag's lines are numbered as its file stood when the flag "
@@ -844,7 +845,8 @@ def compose_prompt(metadata: dict, standard: str, diff_text: str | None, excerpt
     parts.append(
         "## What you may flag\n\nOnly a marked line may be flagged, whatever the flag's kind. A gap a fix "
         "leaves in another document is flagged at the marked line that creates it, such as the pointer or "
-        "the decision the fix adds. The rest of your root is for following code across files only.")
+        "the decision the fix adds. The rest of your root is for following code across files and for judging the "
+        "earlier flags, never for a new flag.")
     parts.append(
         f"## Your account\n\nReturn exactly {headings}, in this order:\n\n"
         "## Earlier flags\nOne line for each earlier flag, `F1 " + EM_DASH + " answered " + EM_DASH + " why` "

@@ -313,16 +313,19 @@ def judge(situation: str, account_file: Path) -> int:
     readings = [*place.records(), reading]
     assessment = place.assessment(readings)
     order = assessment["order"]
-    if assessment["standing_no"]:
-        print("next: a `Can tell: no` stands, so the gate orders a why-check of the whole change")
-    elif order is None:
+    if order is None:
         print("next: nothing stands and no line is unread, so the gate asks for the reading to be posted "
               "and then for `clean`")
-    else:
-        print(f"next: once the reading is posted, each standing flag is fixed or accepted; the gate then orders "
-              f"a {order['mode']} covering {', '.join(order['covered']) or 'no path'}, which judges these flags:")
-        for flag in order.get("earlier_flags") or []:
-            print(f"  - {cold_reader.flag_line(flag)}")
+        return 0
+    # Printed at this head, with no acceptance and no fix yet, so it says what changes once either is made.
+    why = "a `Can tell: no` stands, so the decision record the change owes is routed with any flag, and " if (
+        assessment["standing_no"]) else ""
+    print(f"next: post the reading's `open`; {why}each standing flag is fixed or accepted there. An accepted flag "
+          f"reaches no later reading; were none accepted and nothing fixed, the gate would order a {order['mode']} "
+          f"covering {', '.join(order['covered']) or 'no path'} (a fix adds the paths it gains lines on), which "
+          "would judge these flags:")
+    for flag in order.get("earlier_flags") or []:
+        print(f"  - {cold_reader.flag_line(flag)}")
     return 0
 
 
