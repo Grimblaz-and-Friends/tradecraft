@@ -180,7 +180,9 @@ def file_diffs(root: Path, old: str, new: str) -> dict[str, dict]:
     count), and whether Git shows it as binary. Taken with no context, renames followed, and the machine's
     diff settings named off as `reading_diff` names them, so the same lines count wherever it runs.
     """
-    raw = _git(root, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--unified=0",
+    # Text conversion is off too, so line numbers are the blob's own, which excerpts and lengths count.
+    raw = _git(root, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+               "--unified=0",
                "--inter-hunk-context=0", "--src-prefix=a/", "--dst-prefix=b/", "-M", old, new)
     found: dict[str, dict] = {}
     current: dict | None = None
@@ -249,17 +251,29 @@ def numbers_of(ranges) -> set[int]:
     return {number for start, end in ranges for number in range(start, end + 1)}
 
 
-def flag_numbers(lines: str | None) -> set[int]:
-    """The line numbers a flag's location names, from its one line, range or comma list."""
-    found: set[int] = set()
+def flag_ranges(lines: str | None) -> list[tuple[int, int]]:
+    """The line ranges a flag's location names, from its one line, range or comma list.
+
+    Kept as intervals rather than numbers, because a reader may write a range far past a file's end.
+    """
+    found = []
     for item in re.split(r",", (lines or "").replace(EN_DASH, "-")):
         item = item.strip()
         if not item:
             continue
         start, _dash, end = item.partition("-")
         first, last = int(start), int(end or start)
-        found.update(range(min(first, last), max(first, last) + 1))
+        found.append((min(first, last), max(first, last)))
     return found
+
+
+def _touches(named: list[tuple[int, int]], ranges: object) -> bool:
+    return ranges == WHOLE or any(low <= end and start <= high for low, high in named for start, end in ranges)
+
+
+def _change_of(lines: dict[str, object], path: str, blob: str) -> object:
+    # A deleted empty file prints no hunk or sides, so its deletion is known from the change set alone.
+    return WHOLE if blob == "deleted" else lines.get(path, [])
 
 
 def change_lines(root: Path, base: str, head: str) -> dict[str, object]:
@@ -455,14 +469,18 @@ def _digest(value: dict) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True).encode("ascii")).hexdigest()
 
 
-def reading_diff(source: Path, base: str, head: str, selected: list[str]) -> bytes:
-    """The diff a reading carries for its covered paths, regenerated the same way wherever it is needed."""
+def reading_diff(source: Path, base: str, head: str, selected: list[str], *, raw: bool = False) -> bytes:
+    """The diff a reading carries for its covered paths, regenerated the same way wherever it is needed.
+
+    `raw` turns text conversion off, so the lines a reader is shown are the ones its record judges; a
+    version 1 reading was composed with it on, and is recomposed so.
+    """
     # A rename's old path joins the pathspec so the diff shows the edit as a rename, removed lines and all.
     moved = renames(source, base, head)
     pathspec = sorted(set(selected) | {moved[path] for path in selected if path in moved})
     # Git's default context, named so a machine's diff settings can't change what the reader is given.
-    return _git(source, "diff", "--no-color", "--no-ext-diff", "--unified=3", "--inter-hunk-context=0",
-                "-M", base, head, "--", *pathspec)
+    return _git(source, "diff", "--no-color", "--no-ext-diff", *(("--no-textconv",) if raw else ()),
+                "--unified=3", "--inter-hunk-context=0", "-M", base, head, "--", *pathspec)
 
 
 def _blob_texts(root: Path, oids: list[str]) -> dict[str, str]:
@@ -585,9 +603,13 @@ def build_tree(*, source: Path, output: Path, work: str, producer_version: str,
     if unknown:
         raise ColdReaderError("covered paths are not in the change set: " + ", ".join(unknown))
     coverage = {path: state["coverage"][path] for path in selected}
-    # Every reading carries every changed file, so the reader can follow code across files.
+    # Every reading carries every changed file and what their pointers reach, so the reader can follow code
+    # across files and judge an earlier flag on a document no covered path points to.
     carried = {path for path, blob in changed.items() if blob != "deleted"}
-    for entry in coverage.values():
+    if mode != "first":
+        tree = _tree_map(source, head)
+        carried.update(flag["path"] for flag in order.get("earlier_flags") or [] if flag["path"] in tree)
+    for entry in (coverage if mode == "first" else state["coverage"]).values():
         for dependency in entry["dependencies"]:
             if dependency["blob"] != "absent":
                 carried.add(dependency["path"])
@@ -608,12 +630,12 @@ def build_tree(*, source: Path, output: Path, work: str, producer_version: str,
     lines = {}
     for path in selected:
         count = 0 if changed[path] == "deleted" else _count(texts.get(changed[path]) or "")
-        change = now.get(path, [])
+        change = _change_of(now, path, changed[path])
         judged = change if mode == "first" else order["judged"][path]
         lines[path] = {"change": change, "judged": _clip(judged, count), "count": count}
     # A fix-check may flag only its marked lines, so it is shown no diff whose other changed lines would invite
     # a flag the entrance would set outside the change.
-    diff = reading_diff(source, state["base"], head, selected) if mode != "fix-check" else None
+    diff = reading_diff(source, state["base"], head, selected, raw=True) if mode != "fix-check" else None
     composed = None if mode == "first" else excerpts(
         {path: texts.get(changed[path]) for path in selected if changed[path] != "deleted"}, lines, changed)
     pieces = {DIFF_FILE: diff, EXCERPTS_FILE: None if composed is None else composed.encode("utf-8")}
@@ -843,7 +865,8 @@ def compose_prompt(metadata: dict, standard: str, diff_text: str | None, excerpt
                      "you can say whether you now can; it opens no other line to a flag.")
     headings = "these two headings" if mode == "fix-check" else "these three headings"
     parts.append(
-        "## What you may flag\n\nOnly a marked line may be flagged, whatever the flag's kind. A gap a fix "
+        "## What you may flag\n\nOnly a marked line may be flagged, whatever the flag's kind, except in a file "
+        "the excerpts say is judged whole, which may be flagged at any line or by its path alone. A gap a fix "
         "leaves in another document is flagged at the marked line that creates it, such as the pointer or "
         "the decision the fix adds. The rest of your root is for following code across files and for judging the "
         "earlier flags, never for a new flag.")
@@ -1080,7 +1103,7 @@ def placement(reading: dict, lines: dict[str, object] | None) -> list[dict]:
     reached = set().union(*(dependency_paths(entry) for entry in record["coverage"].values())) if first else set()
     placed = []
     for flag in reading["flags"]:
-        path, numbers = flag["path"], flag_numbers(flag.get("lines"))
+        path, numbers = flag["path"], flag_ranges(flag.get("lines"))
         # A version 1 reader was never told to give lines, so its line-less flag stands as it did.
         if "carries" in flag or judged is None or (version_one and not numbers):
             placed.append({"stands": True, "reason": None})
@@ -1091,7 +1114,7 @@ def placement(reading: dict, lines: dict[str, object] | None) -> list[dict]:
             if ranges == WHOLE:
                 stands = True
             elif numbers:
-                stands = bool(numbers & numbers_of(ranges))
+                stands = _touches(numbers, ranges)
             else:
                 stands = _whole_file(ranges, counts.get(path))
         if not stands and first and flag["kind"] in DOCUMENT_GAPS and path in reached:
@@ -1161,19 +1184,21 @@ def assess(readings: list[dict], present: dict, root: Path) -> dict:
     unknown = []
     for path, blob in changed.items():
         reading, earlier_path = latest.get(path), path
-        if reading is None and readings:
-            # A file renamed since its last reading is read on from its earlier path.
-            moved = (since_diff(readings[-1]["head"]) or {}).get(path)
-            if moved is not None and moved["old"] in latest:
-                earlier_path = moved["old"]
-                reading = latest[earlier_path]
+        if reading is None:
+            # A file renamed since its last reading is read on from its earlier path, found from the newest
+            # reading that covered that path, since a later one may have read nothing of it.
+            for candidate in reversed(readings):
+                moved = (since_diff(candidate["head"]) or {}).get(path)
+                if moved is not None and moved["old"] in candidate["coverage"]:
+                    earlier_path, reading = moved["old"], candidate
+                    break
         since[path] = None if reading is None else reading["head"]
         same_blob = reading is not None and reading["coverage"][earlier_path]["blob"] == blob
         if same_blob and earlier_path == path and reading["record"]["base"] == present["base"]:
             continue
         if now is None:
             now = change_lines(root, present["base"], present["head"])
-        lines = now.get(path, [])
+        lines = _change_of(now, path, blob)
         if reading is None:
             found = lines
         else:
@@ -1225,13 +1250,21 @@ def lines_hold(metadata: dict, root: Path) -> bool:
         return True
     try:
         now = change_lines(root, metadata["base"], metadata["head"])
+        present = current(root, metadata["base"], metadata["head"])
         change_set = metadata["change_set"]
         texts = _blob_texts(root, [change_set[path] for path in metadata["lines"] if change_set.get(path) != "deleted"])
     except (ColdReaderError, KeyError, TypeError):
         return False
+    # A covered path whose lines were dropped, or whose pointers were edited, would place its flags elsewhere.
+    if change_set != present["change_set"] or set(metadata["lines"]) != set(metadata.get("coverage") or {}):
+        return False
+    if any(entry != present["coverage"].get(path) for path, entry in metadata["coverage"].items()):
+        return False
+    if mode_of(metadata) == "first" and set(metadata["coverage"]) != set(change_set):
+        return False
     for path, sealed in metadata["lines"].items():
         count = 0 if change_set.get(path) == "deleted" else _count(texts.get(change_set.get(path)) or "")
-        change = now.get(path, [])
+        change = _change_of(now, path, change_set[path])
         if sealed.get("change") != change or sealed.get("count") != count:
             return False
         if mode_of(metadata) == "first" and sealed.get("judged") != _clip(change, count):

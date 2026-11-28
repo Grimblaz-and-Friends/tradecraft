@@ -138,8 +138,14 @@ design/shop.md:7 {DASH} a reason given in one sentence.
 """
 
 
+# A caller's repository-location variables would point Git back at the caller's repository despite `-C`.
+GIT_LOCATION = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
+
+
 def _git(root: Path, *words: str) -> str:
-    environment = {**os.environ, "GIT_AUTHOR_NAME": "Builder", "GIT_AUTHOR_EMAIL": "builder@example.invalid",
+    environment = {**{key: value for key, value in os.environ.items() if key not in GIT_LOCATION},
+                   "GIT_AUTHOR_NAME": "Builder", "GIT_AUTHOR_EMAIL": "builder@example.invalid",
                    "GIT_COMMITTER_NAME": "Builder", "GIT_COMMITTER_EMAIL": "builder@example.invalid"}
     return subprocess.run(["git", "-C", str(root), *words], capture_output=True, text=True, env=environment,
                           stdin=subprocess.DEVNULL, check=True).stdout.strip()

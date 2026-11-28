@@ -406,7 +406,7 @@ def test_a_rereads_rule_on_what_may_be_flagged_is_the_rule_the_entrance_holds(ch
     change.commit({"c.py": TEN.replace("line 5\n", "line five\n").replace("line 7\n", "line seven\n")})
     change.read(recheck())
     text = instructions(change)
-    assert "Only a marked line may be flagged, whatever the flag's kind." in text
+    assert "Only a marked line may be flagged, whatever the flag's kind, except in a file the excerpts say is judged whole" in text
     assert set(marked(text)) == cold_reader.numbers_of(change.record()["lines"]["c.py"]["judged"]) == {7}
 
 
@@ -530,7 +530,8 @@ def test_the_drivers_isolation_refuses_every_socket(tmp_path):
     (tmp_path / "probe").mkdir()
     result = subprocess.run([sys.executable, "-B", "-c", probe, str(DRIVER.parent), str(tmp_path / "probe")],
                             capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
-    assert result.stdout.startswith("refused"), result.stderr
+    # The fixture's own refusal, so a runner with no network at all can't pass the probe by accident.
+    assert result.stdout.startswith("refused route_fixture: no network"), (result.stdout, result.stderr)
     # The probe ran in its own process, so this one's sockets are untouched.
     assert socket.create_connection.__module__ == "socket"
 
@@ -660,3 +661,56 @@ def test_a_builders_record_owes_no_entry_for_a_flag_outside_the_change(change, m
     else:
         rewritten = work.builder_checks(state)["check_reports"][0]
         assert "outside" not in rewritten and len(rewritten["findings"]) > len(report["findings"])
+        # Dropping a covered path's lines, or editing its pointers, is caught the same way.
+        value = json.loads(path.read_bytes())
+        value.pop("metadata_sha256")
+        value["lines"].pop("c.py")
+        value["metadata_sha256"] = cold_reader._digest(value)
+        path.write_bytes(json.dumps(value, indent=2, sort_keys=True).encode("ascii") + b"\n")
+        assert "outside" not in work.builder_checks(state)["check_reports"][0]
+
+
+# What the connected reviewers found.
+
+@pytest.mark.cold_reading
+def test_a_fix_check_for_a_document_gap_alone_carries_the_document_it_judges(change):
+    change.reviewed(first(flag("design/x.md:5", "in-force-missing", "no decision for A")))
+    decision = change.decide()
+    assert (covered(decision), mode(decision)) == ([], "fix-check")
+    change.read(recheck([("F1", "answered")]))
+    files = set(change.record()["files"])
+    assert {"design/x.md", "decisions/D1.md"} <= files
+    # Carried for judging, never covered, so a new flag on it is outside the change.
+    assert change.record()["coverage"] == {}
+
+
+@pytest.mark.cold_reading
+def test_a_rename_after_its_last_reading_gains_no_line_when_a_later_reading_read_nothing_of_it(change):
+    change.reviewed(first(flag("b.py:2", "changeable-number", "B's value has no reason")))
+    git(change.root, "mv", "a.py", "c.py")
+    git(change.root, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "rename")
+    change.head = git(change.root, "rev-parse", "HEAD")
+    order = change.order()
+    assert (order["mode"], order["covered"]) == ("fix-check", [])
+    change.reviewed(recheck([("F1", "not-answered")]))
+    assert assessment(change)["assessment"]["unread"] == {}
+
+
+def test_a_deleted_empty_file_is_the_changes_whole(tmp_path):
+    root = tmp_path / "empty"
+    root.mkdir()
+    git(root, "init", "-q")
+    git(root, "config", "core.autocrlf", "false")
+    base = commit(root, {"empty.txt": "", "kept.py": "K = 1\n"}, "base")
+    git(root, "rm", "-q", "empty.txt")
+    head = commit(root, {"kept.py": "K = 2\n"}, "change")
+    metadata = cold_reader.load_metadata(cold_reader.build_tree(
+        source=root, output=tmp_path / "readings" / "reading", work="o/r#5", producer_version="0.224.0",
+        base_tip=base, head=head, covered=None, branch=BRANCH, numbers=[], records_home=tmp_path / "entrance"))
+    assert metadata["lines"]["empty.txt"]["judged"] == cold_reader.WHOLE
+
+
+def test_a_flag_range_far_past_a_files_end_is_compared_without_counting_its_lines():
+    assert cold_reader.flag_ranges("1-999999999999, 7") == [(1, 999999999999), (7, 7)]
+    assert cold_reader._touches(cold_reader.flag_ranges("40-999999999999"), [[3, 4], [999999999990, 999999999991]])
+    assert not cold_reader._touches(cold_reader.flag_ranges("5-6,9"), [[3, 4], [7, 8]])

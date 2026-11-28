@@ -12554,7 +12554,8 @@ def _recompose_reading(state: WorkState, root: Path, home: Path) -> tuple[bytes 
         return None, head, "the reading's coverage is not in the change set at its base and head"
     # Read as the launch reads its kept diff, text-mode, so the same bytes compose the same prompt.
     diff = None if metadata.get("diff") != "inline" else cold_reader.reading_diff(
-        Path(source), base, head, covered).decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        Path(source), base, head, covered, raw=metadata.get("schema_version") == cold_reader.SCHEMA_VERSION).decode(
+        "utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     # A reread's excerpts come from its sealed lines and the source at its head, never from a kept file.
     excerpts = (cold_reader.reading_excerpts(Path(source), metadata)
                 if metadata.get("excerpts") == "inline" else None)
