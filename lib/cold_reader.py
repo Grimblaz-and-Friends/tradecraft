@@ -849,7 +849,8 @@ def compose_prompt(metadata: dict, standard: str, diff_text: str | None, excerpt
         "## What this reading is\n\nThis is a reread. The change was read whole earlier, and the flags still "
         "standing from that reading are listed below; this reading checks whether the change as it now stands "
         "answers them, and judges nothing else again. Judge each earlier flag by the point its text makes, "
-        "against the code and documents as they now stand, and flag only the marked lines.",
+        "against the code and documents as they now stand, and flag only what the section on what you may flag "
+        "allows.",
         standard_part,
         "## The earlier flags\n\n" + ("\n".join(earlier_line(flag) for flag in earlier)
                                       + "\n\nAn earlier flag's lines are numbered as its file stood when the flag "
@@ -875,8 +876,9 @@ def compose_prompt(metadata: dict, standard: str, diff_text: str | None, excerpt
         "## Earlier flags\nOne line for each earlier flag, `F1 " + EM_DASH + " answered " + EM_DASH + " why` "
         "when the code or documents as they now stand settle its point, or `F1 " + EM_DASH + " not-answered "
         + EM_DASH + " why` when they don't. With no earlier flags, write the single word `none`.\n\n"
-        "## Flags\nNew flags on marked lines only. " + _flag_form() + " With no flags, write the single "
-        "word `none`. Each flag names a file in your root."
+        "## Flags\nNew flags only where the section on what you may flag allows. " + _flag_form() + " With no "
+        "flags, write the single word `none`. Each flag names a file in your root, or a file the excerpts "
+        "say the change deletes."
         + ("\n\n" + WHY_QUESTION if mode == "why-check" else ""))
     return ("\n\n".join(parts) + "\n").encode("utf-8")
 

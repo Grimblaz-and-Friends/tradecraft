@@ -536,6 +536,18 @@ def test_the_drivers_isolation_refuses_every_socket(tmp_path):
     assert socket.create_connection.__module__ == "socket"
 
 
+def test_the_drivers_isolation_clears_the_git_locations_every_git_call_inherits(tmp_path):
+    probe = ("import os, sys; sys.path.insert(0, sys.argv[1]); import reading_fixture as f; "
+             "f._isolate(__import__('pathlib').Path(sys.argv[2])); "
+             "print(sorted(name for name in f.GIT_LOCATION if name in os.environ))")
+    (tmp_path / "probe").mkdir()
+    caller = {name: str(tmp_path / "caller" / name) for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE")}
+    result = subprocess.run([sys.executable, "-B", "-c", probe, str(DRIVER.parent), str(tmp_path / "probe")],
+                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+                            env={**__import__("os").environ, **caller})
+    assert result.stdout.strip() == "[]", (result.stdout, result.stderr)
+
+
 def judged(situation, account, tmp_path):
     assert driver(situation, cwd=tmp_path).returncode == 0
     path = tmp_path / f"{situation}-account.md"

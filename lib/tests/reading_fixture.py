@@ -179,6 +179,9 @@ def _isolate(base: Path) -> None:
     sys.path.insert(0, str(LIB))
     from route_fixture import isolate
     isolate(base)
+    # Every Git call the practice makes inherits this process's environment, the reading tree's own included.
+    for name in GIT_LOCATION:
+        os.environ.pop(name, None)
 
 
 class Situation:
