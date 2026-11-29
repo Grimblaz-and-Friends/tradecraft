@@ -508,8 +508,11 @@ def selected_role(args):
     return role
 
 
-def fallback_plan(primary, own_vendor, required_capability):
-    if primary == own_vendor:
+def fallback_plan(primary, own_vendor, required_capability, *, withheld=False):
+    if withheld:
+        # A cold reader's list is its fallback, so a second fallback would launch a model nobody listed.
+        reason = "the caller withholds the fallback; no second attempt"
+    elif primary == own_vendor:
         reason = "primary and comparison vendor are the same; no second attempt"
     elif own_vendor not in VENDORS:
         # A hand-started builder's declared vendor is compared against, never launched.
@@ -544,7 +547,8 @@ def resolve_settings(args):
             "primary": selections[args.vendor].as_dict(args.vendor, args.settings_source),
             "fallback": {**(selections[args.own_vendor].as_dict(args.own_vendor, "availability fallback to comparison vendor")
                             if args.own_vendor in VENDORS else {"vendor": args.own_vendor}),
-                         **fallback_plan(args.vendor, args.own_vendor, args.requires)}}
+                         **fallback_plan(args.vendor, args.own_vendor, args.requires,
+                                         withheld=getattr(args, "no_fallback", False))}}
 
 
 def spawned_nothing(attempt, deadline, args) -> None:
@@ -707,7 +711,7 @@ def _run_dispatch(args, deadline, *, now=None) -> int:
         raise DispatchError("--timeout-seconds must be finite and positive")
     read_holds(hold_file)
     vendors = [args.vendor]
-    if args.own_vendor != args.vendor and args.own_vendor in VENDORS:
+    if args.own_vendor != args.vendor and args.own_vendor in VENDORS and not getattr(args, "no_fallback", False):
         vendors.append(args.own_vendor)
     codex_sandbox = (
         windows_codex_sandbox()
@@ -1210,6 +1214,8 @@ def parser() -> argparse.ArgumentParser:
     cli.add_argument("--settings-scope", required=True,
                      help="stages and vendor reached by the issue choice or named default")
     cli.add_argument("--retry-of", help="dispatch id of an earlier whole-invocation retry")
+    cli.add_argument("--no-fallback", action="store_true",
+                     help="run one attempt on --vendor, never the comparison vendor, which still judges staffing")
     cli.add_argument("--lineage-branch", help="implementing branch the judged change lives on")
     cli.add_argument("--lineage-pull-request", type=int, help="implementing pull request judged")
     cli.add_argument(
