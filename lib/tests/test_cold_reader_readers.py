@@ -531,3 +531,268 @@ def test_an_adopter_with_one_vendor_on_its_list_gets_two_readers_on_it(change, m
     code, _report = run_reading(change, capsys)
     assert code == 0 and sorted(call["model"] for call in launchers.calls) == ["claude-fable-5-2", "claude-opus-5-5"]
     assert {call["vendor"] for call in launchers.calls} == {"claude"}
+
+
+# The gate over a round of two readers, built as the stage builds them without launching anything.
+
+from test_cold_reader import BRANCH, accept, bundle  # noqa: E402
+
+
+def read_pair(change, first, second, *, usage=None):
+    """Two readers of one round: each its own tree, sealed record and bundle, seats 1 and 2."""
+    round_id = uuid.uuid4().hex
+    order = change.order()
+    names = []
+    for seat, (account, (vendor, model)) in enumerate(
+            ((first, ("claude", "claude-opus-5-5")), (second, ("codex", "gpt-6.2-sol"))), 1):
+        change.readings += 1
+        name = f"reading-{change.readings}"
+        reader = {"vendor": vendor, "model": model, "effort": "xhigh", "source": "shipped list", "place": seat,
+                  "passed_over": []}
+        cold_reader.build_tree(source=change.root, output=change.trees / name, work=WORK, producer_version="0.228.0",
+                               base_tip=change.base, head=change.head, covered=None, branch=BRANCH, numbers=[12],
+                               records_home=change.home, order=order, reader=reader, round_id=round_id, seat=seat)
+        bundle(change.store, name, account, change.trees / name, completed=change.tick())
+        if usage is not None:
+            run = change.store / f"{name}.run.json"
+            run.write_text(json.dumps({**json.loads(run.read_text("utf-8")), "attempts": [
+                {"vendor": vendor, "model": model, "effort": "xhigh", "outcome": "success",
+                 "elapsed_seconds": 60.0, "usage": usage(vendor, model)}]}), encoding="utf-8")
+        names.append(name)
+    return names
+
+
+def opened(change, account, seat, review="No misreading."):
+    """One reader's `open`: the marker, the line naming its reader, its account whole, and the review."""
+    label = {1: "Reader 1: claude claude-opus-5-5 at xhigh", 2: "Reader 2: codex gpt-6.2-sol at xhigh"}[seat]
+    return change.post(f"<!-- tradecraft:cold-reading:v1 head={change.head} status=open staffing_status=degraded "
+                       f"same_vendor_reason=owner-selected-claude-implementer -->\n{label}\n\n{account}\n\n"
+                       f"### Holder's review against the brief\n\n{review}\n")
+
+
+def plan(change):
+    fixture = change.state()
+    work.validate_marker_claims(fixture)
+    return fixture, work._cold_reading_plan(fixture, change.head)
+
+
+def flag_line(path, kind="what-comment", text="the second line restates the code", tell="yes"):
+    return flagged(path, tell).replace("what-comment " + EM + " the second line restates the code",
+                                       f"{kind} {EM} {text}")
+
+
+@pytest.mark.cold_reading
+def test_each_open_binds_its_own_readers_account_and_any_other_is_set_aside(change):
+    one, two = flag_line("a.py", text="one reader's point"), flag_line("b.py", text="the other's point")
+    read_pair(change, one, two)
+    opened(change, one, 1)
+    opened(change, two, 2)
+    opened(change, clean().replace("opens with its pointer", "a hand-edited account"), 1)
+    opened(change, one, 1)
+    fixture, _plan = plan(change)
+    bound = work._opened_readings(fixture, work._cold_readings(fixture))
+    assert len(bound) == 2 and len({marker.source_id for marker in bound.values()}) == 2
+    reasons = [claim["reason"] for claim in fixture.invalid_marker_claims if claim["name"] == "cold-reading"]
+    assert reasons == ["cold-reading account differs from every retained cold-reader return",
+                       "cold-reading account quotes a cold-reader return an earlier open already posted"]
+
+
+@pytest.mark.cold_reading
+def test_the_gate_holds_until_every_reader_of_the_round_has_its_open(change):
+    read_pair(change, clean(), flag_line("a.py"))
+    opened(change, clean(), 1)
+    decision = change.decide()
+    assert decision.reason == "cold-reading-post-owed" and "Reader 2: codex gpt-6.2-sol at xhigh" in decision.detail
+    assert "Reader 1" not in decision.detail
+    # A clean after one `open` of the round closes nothing.
+    change.post_clean()
+    assert change.decide().reason == "cold-reading-post-owed"
+
+
+@pytest.mark.cold_reading
+def test_two_readers_flags_on_one_line_both_stand_and_an_acceptance_clears_only_its_readers(change):
+    one, two = flag_line("a.py", text="one reader's point"), flag_line("a.py", text="the other's point")
+    read_pair(change, one, two)
+    opened(change, one, 1)
+    opened(change, two, 2, accept("a.py:1", "the line is plain"))
+    _fixture, found = plan(change)
+    standing = found["assessment"]["flags"]
+    assert [flag["text"] for flag in standing] == ["one reader's point"]
+    reading_two = found["readings"][1]
+    assert reading_two["accepted"] == {0: "the line is plain"}
+
+
+@pytest.mark.cold_reading
+def test_neither_readers_first_reading_clears_the_others_flags(change):
+    one, two = flag_line("a.py", text="one reader's point"), flag_line("a.py", text="the other's point")
+    read_pair(change, one, two)
+    _fixture, found = plan(change)
+    assert sorted(flag["text"] for flag in found["assessment"]["flags"]) == ["one reader's point",
+                                                                            "the other's point"]
+
+
+@pytest.mark.cold_reading
+def test_either_readers_can_tell_no_orders_a_why_check(change):
+    read_pair(change, clean(), clean(tell="no"))
+    first, second = opened(change, clean(), 1), opened(change, clean(tell="no"), 2)
+    assert change.decide().reason == "cold-reading-review-owed"
+    change.review(first + "\n" + second)
+    decision = change.decide()
+    assert (decision.reason, json.loads(decision.detail)["mode"]) == ("cold-reading-why-owed", "why-check")
+
+
+@pytest.mark.cold_reading
+def test_the_next_fix_check_carries_every_standing_flag_of_both_readers_and_each_verdict_clears_its_own(change):
+    one, two = flag_line("a.py", text="one reader's point"), flag_line("b.py", text="the other's point")
+    read_pair(change, one, two)
+    first, second = opened(change, one, 1), opened(change, two, 2)
+    # The builder's review of the round carries both readers' `open`s.
+    assert change.decide().reason == "cold-reading-review-owed"
+    fixture = change.state()
+    work.validate_marker_claims(fixture)
+    assert [marker.body for marker in work._owed_cold_reading(fixture)] == [first, second]
+    change.review(first + "\n" + second)
+    order = change.order()
+    assert order["mode"] == "fix-check"
+    assert [(flag["id"], flag["text"]) for flag in order["earlier_flags"]] == [
+        ("F1", "one reader's point"), ("F2", "the other's point")]
+    assert len({flag["reading"] for flag in order["earlier_flags"]}) == 2
+    change.read(recheck([("F1", "answered"), ("F2", "not-answered")]))
+    _fixture, found = plan(change)
+    assert [(flag["text"], flag.get("carries")) for flag in found["assessment"]["flags"]] == [
+        ("the other's point", "F2")]
+
+
+@pytest.mark.cold_reading
+def test_a_clean_closes_the_round_only_after_both_opens_and_the_builders_review(change):
+    one, two = flag_line("a.py", text="one reader's point"), clean()
+    read_pair(change, one, two)
+    first = opened(change, one, 1, accept("a.py:1", "the line is plain"))
+    second = opened(change, two, 2)
+    assert change.decide().reason == "cold-reading-close"
+    change.post_clean()
+    assert change.decide().stage == "proof"
+    assert first and second
+
+
+@pytest.mark.cold_reading
+def test_a_flag_outside_the_change_in_either_readers_account_stands_nowhere(change):
+    old = flag_line("design/x.md", text="an old line of the pointed document")
+    read_pair(change, old, old)
+    opened(change, old, 1)
+    opened(change, old, 2)
+    _fixture, found = plan(change)
+    assert found["assessment"]["flags"] == []
+    assert all(not entry["stands"] for reading in found["readings"]
+               for entry in found["assessment"]["placements"][reading["id"]])
+    # Nothing stands, so the round closes with no acceptance and no builder turn.
+    assert change.decide().reason == "cold-reading-close"
+
+
+def usage_of(vendor, model):
+    return {"change": {"repository": "example/product", "issue": 12, "unknown_reason": None},
+            "dispatch": {"id": model, "requested_vendor": vendor, "actual_vendor": vendor, "stage": "cold-reader",
+                         "continuity": "fresh", "launched_at": "2026-11-29T12:00:00Z",
+                         "completed_at": "2026-11-29T12:10:00Z", "staffing_status": "qualified"},
+            "model": {"requested": model, "reported": [model], "reported_unknown_reason": None},
+            "tokens": ({"input": 1_000_000, "cached_input": 0, "output": 1_000_000} if vendor == "codex" else
+                       {"models": {model: {"input": 1_000_000, "output": 1_000_000, "cache_creation": 0,
+                                           "cache_read": 0}}}),
+            "tokens_unknown_reason": None, "additional_native_classes": {}, "scope": "invocation",
+            "source_field": "fixture", "raw_source": "fixture.stdout.log", "runtime_version": "fixture 1",
+            "runtime_version_unknown_reason": None}
+
+
+@pytest.mark.cold_reading
+def test_the_release_report_gives_each_reader_its_model_cost_flags_overlap_fixes_and_acceptances(change):
+    dash = EM
+    one = clean().replace("## Flags\nnone", "## Flags\n" + "\n".join((
+        f"a.py:1-2 {dash} what-comment {dash} shared with the other reader",
+        f"b.py:1 {dash} missing-reason {dash} only this reader",
+        f"design/x.md:3 {dash} what-comment {dash} outside the change")))
+    two = clean().replace("## Flags\nnone", "## Flags\n" + f"a.py:2 {dash} history {dash} the same lines")
+    read_pair(change, one, two, usage=usage_of)
+    first = opened(change, one, 1, accept("b.py:1", "the pointer is planned", "missing-reason"))
+    second = opened(change, two, 2)
+    change.review(first + "\n" + second)
+    change.read(recheck([("F1", "answered"), ("F2", "not-answered")]))
+    fixture = change.state()
+    work.validate_marker_claims(fixture)
+    rows = work._cold_reading_measures(fixture)["readings"]
+    assert [(row["seat"], row["mode"]) for row in rows[:2]] == [(1, "first"), (2, "first")]
+    seat_one, seat_two, reread = rows
+    for row in (seat_one, seat_two):
+        for kept in ("mode", "checked", "outside", "flags", "accepted", "routed"):
+            assert kept in row
+    assert seat_one["round"] == seat_two["round"] != reread["round"]
+    assert (seat_one["reader"]["model"], seat_two["reader"]["model"]) == ("claude-opus-5-5", "gpt-6.2-sol")
+    assert seat_one["one_model"] is False and reread["one_model"] is None and reread["shared"] is None
+    # Each reader is priced from its own bundle's usage with the price table.
+    assert seat_one["cost"] == {"status": "known", "amount": "24", "currency": "USD", "floor_reasons": []}
+    assert seat_two["cost"]["status"] == "known" and seat_two["cost"]["amount"] == "12"
+    assert (seat_one["raised"], seat_two["raised"]) == (3, 1)
+    assert (seat_one["shared"], seat_two["shared"]) == (1, 1)
+    # F1 was reader 1's shared flag, answered by the reread; F2 was reader 2's, left standing.
+    assert (seat_one["fixed"], seat_two["fixed"]) == (1, 0)
+    assert (seat_one["accepted_count"], seat_two["accepted_count"]) == (1, 0)
+    flag_lines = sum(1 for body in (first, second) for line in body.splitlines()
+                     if cold_reader.FLAG_LINE.match(line))
+    assert seat_one["raised"] + seat_two["raised"] == flag_lines
+
+
+# The builder route: each reader of a round is its own report, and the ready record names every one.
+
+import readiness  # noqa: E402
+
+
+def counting_reports(change, names, monkeypatch):
+    """Give each reading's bundle a dispatch and launch time, and count a builder's report of each."""
+    dispatches = []
+    for number, name in enumerate(names):
+        request_path = change.store / f"{name}.request.json"
+        request = json.loads(request_path.read_text("utf-8"))
+        request.update(dispatch_id=f"{number:032x}", launched_at=change.tick())
+        request_path.write_text(json.dumps(request), encoding="utf-8")
+        dispatches.append(request["dispatch_id"])
+    reports = [{"comment": 900 + number, "dispatch": dispatch, "counts": True, "invalid": [], "builder": "b" * 32,
+                "stage": "cold-reader", "head": change.head, "criterion": None, "row": None, "outcome": "success",
+                "findings": []} for number, dispatch in enumerate(dispatches)]
+    monkeypatch.setattr(work, "builder_checks", lambda _state: {"check_dispatches": [], "quotations": [],
+                                                                 "check_reports": reports})
+    return dispatches
+
+
+@pytest.mark.cold_reading
+def test_a_ready_record_names_every_readers_report_of_the_latest_round(change, monkeypatch):
+    earlier = read_pair(change, clean(), clean())
+    change.commit({"a.py": "# Design: design/x.md#s\nA = 2\n"})
+    latest = read_pair(change, clean(), clean())
+    dispatches = counting_reports(change, [*earlier, *latest], monkeypatch)
+    fixture = change.state()
+    fixture.record_root = change.store
+    work.validate_marker_claims(fixture)
+    assert work._latest_round_reports(fixture) == dispatches[2:]
+    owed = {"handoff": {"owed_checks": [{"stage": "cold-reader", "criterion": None, "row": None}]}}
+    named = lambda *ids: {"checks": [{"stage": "cold-reader", "criterion": None, "row": None, "dispatch": dispatch}
+                                     for dispatch in ids], "rows": []}  # noqa: E731
+    one = work._owed_unnamed(fixture, named(dispatches[2]), change.head, owed, use_owed=False)
+    assert one == [{"stage": "cold-reader", "criterion": None, "row": None, "dispatch": dispatches[3],
+                    "reason": "owed-unnamed"}]
+    assert work._owed_unnamed(fixture, named(*dispatches[2:]), change.head, owed, use_owed=False) == []
+
+
+def test_a_replacement_readers_entry_pairs_with_the_launch_that_errored():
+    checks = [{"stage": "cold-reader", "dispatch": "r" * 32, "relaunch_of": "f" * 32}]
+    paired = readiness.relaunches(checks, ["f" * 32])
+    assert paired["unpaired"] == [] and paired["pairs"][0][1]["dispatch"] == "r" * 32
+
+
+def test_the_reviewers_read_report_dates_the_first_reading_by_its_rounds_earliest_launch(change, monkeypatch):
+    names = read_pair(change, clean(), clean())
+    counting_reports(change, list(reversed(names)), monkeypatch)
+    fixture = change.state()
+    work.validate_marker_claims(fixture)
+    readings = work._cold_readings(fixture)
+    earliest = min(reading["request"]["launched_at"] for reading in readings)
+    report = work._reviewers_read_report(fixture, None)
+    assert report["first_reading"]["launched_at"] == earliest
