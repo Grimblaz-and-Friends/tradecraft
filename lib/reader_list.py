@@ -30,6 +30,7 @@ class Entry:
         return f"{self.vendor}:{self.model}:{self.effort}"
 
 
+# A known reader as the baseline, another vendor to read across vendors, another Claude model for when Codex can't.
 SHIPPED = (
     Entry("claude", "claude-opus-5-5", "xhigh"),
     Entry("codex", "gpt-6.2-sol", "xhigh"),
