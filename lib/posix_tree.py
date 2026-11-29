@@ -11,17 +11,25 @@ import threading
 import time
 import weakref
 
-# The direct children each live containment in this process started, by owner, so one containment's sweep spares a
-# child another, running beside it, still owns.
-_OWNED: dict[int, int] = {}
+# The direct children each live containment in this process started, by owner and start time, so one containment's
+# sweep spares a child another, running beside it, still owns.
+_OWNED: dict[int, tuple[int, bytes | None]] = {}
 _LOCK = threading.RLock()
 
 
 def _release(owner: int, pids: set[int]) -> None:
     with _LOCK:
         for pid in pids:
-            if _OWNED.get(pid) == owner:
+            if _OWNED.get(pid, (None,))[0] == owner:
                 del _OWNED[pid]
+
+
+def _start_time(pid: int) -> bytes | None:
+    """A process's start time since boot, which tells a live process from a later one given its reused pid."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
 
 
 class Descendants:
@@ -49,13 +57,15 @@ class Descendants:
         """Start a child under the sweep lock and own it, so no sweep beside this one takes it for an escapee."""
         with _LOCK:
             process = start()
-            _OWNED[process.pid] = id(self)
+            _OWNED[process.pid] = (id(self), _start_time(process.pid))
             self._owned.add(process.pid)
             return process
 
     def _swept(self):
-        # Called holding the lock, so no child is started and owned between this scan and the kill that follows it.
-        others = {pid for pid, owner in _OWNED.items() if owner != id(self)}
+        # Called holding the lock, so no child is started and owned between this scan and the kill that follows it. An
+        # owned pid is spared only while it is still the process that was started, never a later one reusing its pid.
+        others = {pid for pid, (owner, started) in _OWNED.items()
+                  if owner != id(self) and started is not None and _start_time(pid) == started}
         return self.children() - self.baseline - others
 
     def children(self):
