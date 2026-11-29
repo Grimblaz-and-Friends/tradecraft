@@ -11,8 +11,7 @@ import threading
 import time
 import weakref
 
-# The direct children each live containment in this process started, by owner and start time, so one containment's
-# sweep spares a child another, running beside it, still owns.
+# So a sweep spares a child that another containment, running beside it in this process, still owns.
 _OWNED: dict[int, tuple[int, bytes | None]] = {}
 _LOCK = threading.RLock()
 
@@ -62,8 +61,7 @@ class Descendants:
             return process
 
     def _swept(self):
-        # Called holding the lock, so no child is started and owned between this scan and the kill that follows it. An
-        # owned pid is spared only while it is still the process that was started, never a later one reusing its pid.
+        # Called under the lock, so no child is started and owned between this scan and the kill after it.
         others = {pid for pid, (owner, started) in _OWNED.items()
                   if owner != id(self) and started is not None and _start_time(pid) == started}
         return self.children() - self.baseline - others

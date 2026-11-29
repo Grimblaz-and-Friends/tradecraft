@@ -48,10 +48,8 @@ def test_live_descendant_does_not_renew_cleanup_allowance(monkeypatch):
     assert guard.finish(posix_tree.time.monotonic() - 1) is False
 
 
-@pytest.mark.parametrize("reused", [False, True])
+@pytest.mark.parametrize("reused", [False, True], ids=["the-owned-child", "a-later-process-given-its-pid"])
 def test_a_sweep_spares_the_child_another_live_containment_owns(monkeypatch, reused):
-    # Two containments run side by side in one process: each owns the child it starts, so neither kills the other's;
-    # a later process given the owned child's pid is no longer the one started, so it is not spared.
     killed = []
     live = {7, 201, 202}
     started = {201: b"100"}
