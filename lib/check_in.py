@@ -3,7 +3,7 @@
 At each check-in the holder judges the builder's health from this reading alone, so it shows every round of
 every check the builder has run, the floor at the head and the builder's last steps, and names what looks
 wrong for the holder to start from. It stays short because every check-in adds it to the holder's
-conversation. Its counts rest on #981's reread record: a reread says of each standing flag whether it is
+conversation. Its counts rest on the reread verdicts: a reread says of each standing flag whether it is
 answered, and raises a new flag only on lines gained since, so a loop shows as a flag found not answered round
 after round, or a standing count that doesn't fall.
 Design: lib/DESIGN.md#the-builder-route
@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-# The reading's bound in bytes: enough for every round of a long-running change, short enough that twenty
-# check-ins add little to the holder's conversation. A test holds it.
+# The reading's bound in bytes: enough for every round of a long-running change, short enough that a run of
+# check-ins adds little to the holder's conversation. A test holds it.
 LIMIT_BYTES = 4096
 # The rounds in a row that tell a stuck flag from one answered on its next fix.
 LOOP_ROUNDS = 3
@@ -21,6 +21,8 @@ LAST_STEPS = 3
 # A named flag is cut to this, so several loops on long flag lines still leave the reading within its bound.
 NAMED_LIMIT = 200
 CAN_TELL_NO = "Can tell: no"
+# Room kept for the line that counts body lines left out, which joins the head and tail once the body is cut.
+CUT_LINE_BYTES = 64
 # The floor evaluation's outcomes, as the reading names them; a declared CI job that failed reads `blocked`.
 FLOOR_STATES = {"builder-met": "passing", "ci-met": "passing", "builder-red": "failing", "blocked": "failing",
                 "pending": "pending", "builder-missing": "not yet run", "fallback": "not yet run"}
@@ -103,8 +105,8 @@ def checks(reports: list[dict] | None) -> list[dict]:
 
 def loops(found: list[dict]) -> list[str]:
     """What the loop rule names, judged at the latest rounds only: one cold-reading flag not answered at the last
-    three rereads in a row, or a check whose standing count is above zero in each of its last three rounds and
-    doesn't go down across them.
+    ``LOOP_ROUNDS`` rereads in a row, or a check whose standing count is above zero in each of its last
+    ``LOOP_ROUNDS`` rounds and doesn't go down across them.
 
     A falling count, flags answered at the next reread, flags outside the change, and a loop a later round has
     cleared name nothing, since the reading says how the builder is doing now.
@@ -194,7 +196,7 @@ def compose(builder: dict, found: list[dict], floor: str, named: list[str]) -> s
         left = len(named) - len(shown)
         names_line = "names: " + ("; ".join(shown) if shown else "nothing" if not named else "") + (
             f"{'; ' if shown else ''}{left} more not shown" if left else "")
-        if _size([*head, floor_line, names_line]) + 64 <= LIMIT_BYTES or not shown:
+        if _size([*head, floor_line, names_line]) + CUT_LINE_BYTES <= LIMIT_BYTES or not shown:
             break
         shown.pop()
     tail = [floor_line, names_line]

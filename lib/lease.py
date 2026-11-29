@@ -1,8 +1,7 @@
 """A builder-route builder's lease: the file its holder renews, the launcher's follower of it, and the check-in record.
 
-A builder no longer stops at a fixed limit. It runs under a lease its launcher enforces, counted in awake time;
-its holder checks in on a wall-clock schedule and renews the lease while the builder is healthy, so a builder
-that is making progress is never stopped by a timer, and one nobody is checking on stops within one lease.
+A launched builder runs under a lease its launcher enforces, counted in awake time; its holder checks in on a
+wall-clock schedule and renews the lease while the builder is healthy, so a builder that is making progress is never stopped by a timer, and one nobody is checking on stops within one lease.
 The lease's figures are the request record's own, written by the entrance, so a fixture writes a short lease
 the way the entrance writes a long one and an adopter has no setting to turn.
 Design: lib/DESIGN.md#the-builder-route
@@ -20,8 +19,8 @@ import time
 import awake_clock
 
 SCHEMA = 1
-# The plan's figures for the brief's "about two hours" and "about fifty minutes": one missed check-in still
-# leaves a healthy builder running, and each check-in lands inside the hour its holder's cache lasts.
+# The lease outlasts one missed check-in, so a healthy builder runs on; the interval sits inside the time the
+# holder's conversation stays cached, so a check-in reads it rather than rewriting it.
 LEASE_SECONDS = 7200.0
 CHECK_IN_SECONDS = 3000.0
 LEASE_FILE = "lease.json"

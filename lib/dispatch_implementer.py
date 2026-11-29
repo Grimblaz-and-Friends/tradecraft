@@ -676,8 +676,8 @@ def _spawned_nothing(attempt, deadline, args) -> None:
 def run_implementer(args: argparse.Namespace) -> int:
     leased = getattr(args, "lease_seconds", None)
     if leased is not None:
-        # A fixed figure on a leased launch would bring back the stop the lease removes. Design:
-        # lib/DESIGN.md#the-builder-route
+        # A fixed figure on a leased launch would bring back the stop the lease removes.
+        # Design: lib/DESIGN.md#the-builder-route
         if args.stage != STRETCH:
             raise ImplementerError("--lease-seconds is for a stretch launch")
         if args.timeout_seconds is not None or getattr(args, "limit_declared", False):

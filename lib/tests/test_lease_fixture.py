@@ -1,5 +1,5 @@
 """The lease fixture's situations run the real stretch launcher, and the commands each prints do what a holder
-expects; C9's committed check-in readings are what the code composes today.
+expects; the committed check-in readings a fresh reader is given are what the code composes today.
 
 Each situation is played as its holder would play it, from its printed commands alone, run as printed in the
 situation's environment, under leases of seconds. They play at once, since each spends most of its time waiting
@@ -345,7 +345,7 @@ def test_the_powershell_environment_loads_from_a_folder_with_an_apostrophe(tmp_p
     assert result.stdout.decode("utf-8") == str(folder / "home")
 
 
-# --- C9: the three committed check-in readings a fresh reader is given ---------------------------------------
+# --- the three committed check-in readings a fresh reader is given -------------------------------------------
 
 @pytest.mark.parametrize("case", ["answered", "outside", "stuck"])
 def test_the_committed_check_in_readings_are_what_the_code_composes(case):

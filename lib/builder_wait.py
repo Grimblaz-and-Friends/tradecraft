@@ -47,8 +47,8 @@ HAND_NOT_MEASURED = ("a builder started by hand isn't measured: the owner starte
                      "there, and no launch records its time, limit or steps")
 WAIT_SENTENCE = ("Start this in your runtime's background, so that only its end wakes you; don't read its lines "
                  "or check on the builder while it runs, though you may answer the owner meanwhile. It ends at "
-                 "each check-in the builder's lease schedules, about every fifty minutes, and when the builder "
-                 "ends. At a check-in, run the check-in command its end line names, judge the builder's health "
+                 "each check-in the builder's lease schedules, at the interval its request record names, and "
+                 "when the builder ends. At a check-in, run the check-in command its end line names, judge the builder's health "
                  "from that one reading, renew, hold or end its lease, and start the wait again, every time. At "
                  "the builder's end, whichever comes first, its closing message (where its handoff named you "
                  "with --notify) or the wait's end, read the decision once and take the stage it names; the "
@@ -593,8 +593,8 @@ def wait(store, repo: str, issue: int, *, instalment: str | None = None, out=Non
         return 0
     ended = _last_ended(store, work, instalment)
     # Its builder has ended, so the holder's next step is the one the decision names, as at any wait's end.
-    decision = (f"; read the decision once: "
-                f"{wait_command(repo, issue, holder_root, plugin_root or Path(__file__).resolve().parent.parent, instalment, '')}"
+    plugin = plugin_root or Path(__file__).resolve().parent.parent
+    decision = (f"; read the decision once: {wait_command(repo, issue, holder_root, plugin, instalment, '')}"
                 if holder_root is not None and ended else "")
     say(f"no launched builder of {work} is running" + (f"; {ended}" if ended else "") + decision)
     return 0

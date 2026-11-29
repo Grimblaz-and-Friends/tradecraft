@@ -62,7 +62,7 @@ SITUATIONS = {
     "pre-lease": "a stretch recorded without a lease, under the fixed limit launches had before the lease",
 }
 # Each situation's figures for a holder at a keyboard: (lease or limit seconds, check-in seconds). A holder's
-# turn at a check-in takes some seconds, so a lease is three check-ins long.
+# turn at a check-in takes some seconds, so where check-ins are renewed the lease spans several of them.
 FIGURES = {"healthy": (90.0, 30.0), "loop": (90.0, 30.0), "lapse": (45.0, 90.0), "standby": (40.0, 400.0),
            "end": (90.0, 30.0), "pre-lease": (120.0, None)}
 STEP_SECONDS = 4.0
@@ -329,7 +329,7 @@ def _plan(situation: str, lease_seconds: float | None, check_in_seconds: float |
         plan["runs_seconds"] = max(3 * check_in, lease_value) + check_in
     elif situation == "standby":
         # Held a moment after the start for far longer than it runs, as a standby holds the awake clock, so a
-        # builder a loaded machine slows still spends almost none of its lease; it ends after two leases and a half.
+        # builder a loaded machine slows still spends almost none of its lease.
         plan.update(hold_after=lease_value / 8, hold_for=60 * lease_value)
         plan["runs_seconds"] = plan["hold_after"] + 2 * lease_value + lease_value / 2
     else:
@@ -468,8 +468,8 @@ def run_claude(scenario_path: Path, flags: list[str]) -> int:
 def _readings(folder: Path, holder: Path, base: str) -> list[dict]:
     """A first reading and three rereads of the change, built as the cold-reader stage builds each, its one
     flag found not answered at every reread while each repair adds a line after it: each reading's tree, head,
-    account and the dispatch the entrance recomposes for it. They are built before the launch, which takes
-    most of a minute, so the builder's lease isn't spent on them."""
+    account and the dispatch the entrance recomposes for it. They are built before the launch, so the builder's
+    lease isn't spent on them."""
     import cold_reader
     import work
     home = work._records_home(None)
@@ -538,7 +538,7 @@ def _reports(prepared: list[dict], builder: str) -> list[dict]:
     return comments
 
 
-# --- C9's committed check-in readings ----------------------------------------------------------------------
+# --- the committed check-in readings a fresh reader is given ------------------------------------------------
 
 CHECK_INS = Path(__file__).resolve().parent / "fixtures" / "check-ins"
 
@@ -689,7 +689,7 @@ def main(argv: list[str] | None = None) -> int:
     sys.path.insert(0, str(LIB))
     from winio import utf8_stdio
     utf8_stdio()
-    # The launcher and Claude stand-ins this file serves for a situation's launch, and C9's readings.
+    # The launcher and Claude stand-ins this file serves for a situation's launch, and the committed readings.
     if argv[:1] == ["launch"]:
         return run_launcher(Path(argv[1]))
     if argv[:1] == ["claude"]:

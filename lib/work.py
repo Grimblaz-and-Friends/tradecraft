@@ -6792,8 +6792,11 @@ def _builder_route_decision(state: WorkState, *, as_ended: bool = False) -> Deci
     # holder never restarts it on its own; only a Shape stop, the owner's too, keeps its own way.
     if stopped_by_lease is not None and stopped_by_lease[0] == "lease-ended" and not shape:
         return lease_stopped(*stopped_by_lease)
+    # The last launch's own stopped record says why it stopped, so it outranks a lapse; a record that names no
+    # launch is read as the last one's, since the reading names one only to tell two launches apart.
     if stopped and reading.get("from_last_launch", True):
         return stopped_record()
+    # A lapse outranks an earlier launch's ready record: the builder that ran last is the one that stopped.
     if stopped_by_lease is not None and not (reading.get("status") == "ready" and reading.get("from_last_launch")):
         return lease_stopped(*stopped_by_lease)
     if stopped:

@@ -381,8 +381,7 @@ def leased_builder(clock, child, interval=3000.0):
     builder = Builder(clock, child, launched=T0)
     request = json.loads(builder.request.read_bytes())
     request["handoff"] = {"lease": lease.block(7200.0, interval)}
-    work.records.write_json(builder.request, request) if False else builder.request.write_bytes(
-        json.dumps(request).encode("utf-8"))
+    builder.request.write_bytes(json.dumps(request).encode("utf-8"))
     return builder
 
 
