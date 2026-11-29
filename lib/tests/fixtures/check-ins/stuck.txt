@@ -1,8 +1,8 @@
 check-in for o/r#5, builder bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-running 2h38m wall, 2h32m awake; lease renewed 3 time(s), 1h30m awake left; quiet 4m
+running 2h38m wall, 2h32m awake; no lease: launched before the lease, under a fixed limit of unread; quiet 4m
 last steps: Bash: Run the shop's tests; Read: shop/pricing.py; Edit: shop/pricing.py
 cold reading: 4 round(s)
-  1. 1a2b3c4 success; standing 1
+  1. 1a2b3c4 success; standing 1 (F1)
   2. 2b3c4d5 success, reread: answered none; not answered F1; new 0; standing 1
   3. 3c4d5e6 success, reread: answered none; not answered F1; new 0; standing 1
   4. 4d5e6f7 success, reread: answered none; not answered F1; new 0; standing 1

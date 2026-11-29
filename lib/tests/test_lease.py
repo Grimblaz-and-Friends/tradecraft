@@ -170,15 +170,19 @@ def lease_file(args):
     return implementer.records.sidecar(args.output, ".request.json").parent / "lease.json"
 
 
-def renew_while_running(args, every, times, action="renew", reason="healthy"):
-    """Writes made once the builder has started, which its launcher marks by its lease file's first write."""
+def renew_while_running(args, every, times, action="renew", reason="healthy", *, then=()):
+    """Writes made once the builder has started, which its launcher marks by its lease file's first write; THEN
+    lists (seconds, action) writes after them."""
     def renewals():
         path = lease_file(args)
         while not path.exists():
             time.sleep(0.05)
-        for _ in range(times):
-            time.sleep(every)
-            lease.write(path, action, reason, "holder")
+        for wait, written in [*((every, action) for _ in range(times)), *then]:
+            time.sleep(wait)
+            try:
+                lease.write(path, written, reason, "holder")
+            except lease.LeaseError:
+                return  # The builder stopped first.
     thread = threading.Thread(target=renewals, daemon=True)
     thread.start()
     return thread
@@ -205,6 +209,33 @@ def test_a_lease_renewed_at_each_check_in_runs_past_three_renewals_unstopped(job
     logged = record(args)
     assert logged["outcome"] == "success" and "interruption_cause" not in logged
     assert logged["lease"]["renewals"] >= 3
+    # Once its process ended the launcher closed the lease, so a renewal after it is refused.
+    assert lease.read(lease_file(args))["action"] == lease.STOPPED
+    with pytest.raises(lease.LeaseError) as caught:
+        lease.write(lease_file(args), "renew", "too late", "holder")
+    assert caught.value.code == "builder-stopped"
+
+
+def test_a_hold_renews_nothing_and_the_builder_works_out_its_lease(job, monkeypatch):
+    args = leased_stretch(job, monkeypatch, 4, 30)
+    thread = renew_while_running(args, 1, 1, "hold", "loop: asked the owner")
+    implementer.run_implementer(args)
+    thread.join()
+    logged = record(args)
+    assert logged["interruption_cause"] == "lease-lapsed"
+    assert (logged["lease"]["holds"], logged["lease"]["renewals"]) == (1, 0)
+
+
+def test_a_renewal_after_a_hold_keeps_the_builder_running_past_the_lapse_the_hold_left(job, monkeypatch):
+    # Held at one second, then renewed at each of the next check-ins: the lease the hold left would lapse at four.
+    args = leased_stretch(job, monkeypatch, 4, 9)
+    thread = renew_while_running(args, 1, 1, "hold", "loop: asked the owner",
+                                 then=[(2, "renew"), (2.5, "renew"), (2.5, "renew")])
+    assert implementer.run_implementer(args) == 0
+    thread.join()
+    logged = record(args)
+    assert logged["outcome"] == "success" and "interruption_cause" not in logged
+    assert logged["lease"]["holds"] == 1 and logged["lease"]["renewals"] == 3
 
 
 def test_a_standby_past_the_lease_stops_no_builder_whose_awake_time_is_renewed(job, monkeypatch):

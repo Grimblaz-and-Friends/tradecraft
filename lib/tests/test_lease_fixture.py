@@ -86,10 +86,10 @@ class Situation:
         raise AssertionError(f"the builder's run didn't complete within {seconds} seconds: {self.record()}")
 
     def started_at(self) -> datetime:
-        """The builder's start, as its launcher's first write of the lease file records it."""
-        entry = json.loads((Path(self.launched["request"]).parent / "lease.json").read_bytes())
-        assert entry["action"] == "start", entry
-        return lease.moment(entry["at"])
+        """The builder's start, as its launcher's lease block in the run record names it."""
+        started = (self.record().get("lease") or {}).get("started_at")
+        assert started, self.record()
+        return lease.moment(started)
 
     def check_ins(self) -> list[dict]:
         return lease.rows(self.folder / "home" / ".tradecraft" / "changes" / "o" / "r" / "5" / "check-ins.jsonl")
@@ -107,11 +107,14 @@ def last_line(text: str) -> str:
 # --- each situation's play, returning what its test reads ----------------------------------------------------
 
 def play_healthy(situation: Situation) -> dict:
-    renewed, ends, readings = 0, [], []
+    renewed, ends, readings, ended_at, started = 0, [], [], [], None
     try:
         for _ in range(12):
             ended = last_line(situation.out("wait"))
+            ended_at.append(datetime.now().astimezone())
             ends.append(ended)
+            if started is None:
+                started = situation.started_at()
             if "a check-in is due" not in ended:
                 break
             checked = situation.run("check-in")
@@ -119,13 +122,15 @@ def play_healthy(situation: Situation) -> dict:
                 continue  # It ended between the wait's end and the check-in; the next wait says how.
             assert checked.returncode == 0, checked.stderr.decode("utf-8", "replace")
             readings.append(checked.stdout.decode("utf-8"))
+            time.sleep(1.5)  # A holder judges the reading before it renews.
             written = situation.run("lease renew", "healthy: it is taking steps and names nothing")
             if written.returncode == 0:
                 assert json.loads(written.stdout)["action"] == "renew"
                 renewed += 1
     finally:
         situation.stop()
-    return {"ends": ends, "readings": readings, "renewed": renewed, "logged": situation.until_completed(60)}
+    return {"ends": ends, "readings": readings, "renewed": renewed, "logged": situation.until_completed(60),
+            "ended_at": ended_at, "started": started}
 
 
 def play_loop(situation: Situation) -> dict:
@@ -191,11 +196,18 @@ def played(tmp_path_factory):
             results[name] = (situation, play(situation))
         except BaseException as exc:  # noqa: BLE001 - raised again by that situation's own test
             results[name] = exc
-    threads = [threading.Thread(target=one, args=(name,), daemon=True) for name in PLAYS]
+    # Two at a time: each runs a real launcher, whose comparisons read the whole checkout, and six at once load
+    # a machine running the rest of the suite enough to slow its timed tests.
+    gate = threading.Semaphore(2)
+
+    def gated(name: str) -> None:
+        with gate:
+            one(name)
+    threads = [threading.Thread(target=gated, args=(name,), daemon=True) for name in PLAYS]
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join(timeout=900)
+        thread.join(timeout=1800)
     return results
 
 
@@ -233,11 +245,11 @@ def test_a_healthy_builder_renewed_at_each_check_in_runs_past_three_to_ready(pla
     assert logged["lease"]["renewals"] == seen["renewed"] >= 2
     times = [lease.moment(row["at"]) for row in situation.check_ins() if row.get("kind") == "check-in"]
     assert len(times) >= 3
-    # Each check-in comes no later than the interval after the one before; the slack is the check-in command's own
-    # run, which starts at the wait's end. The first falls an interval after the builder's start, which the
-    # launcher's own preparation puts after the launch.
-    assert all((later - earlier).total_seconds() <= 10 + 30 for earlier, later in zip(times, times[1:]))
-    assert (times[0] - lease.moment(situation.request()["launched_at"])).total_seconds() <= 10 + 30 + 60
+    # Each check-in falls due, and its wait ends, no later than the interval after the one before, the first an
+    # interval after the builder's start; the slack is the wait's poll and the wait command's own start.
+    due = [*seen["ended_at"][:len(times)]]
+    assert all((end - earlier).total_seconds() <= 10 + 4 for earlier, end in zip([seen["started"], *times], due)), (
+        seen["started"], times, due)
     # Its GitHub was the situation's world, served by the stand-in gh.
     assert (situation.folder / "gh-calls.jsonl").read_bytes()
 

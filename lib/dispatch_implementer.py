@@ -1413,6 +1413,10 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                 elapsed = time.monotonic() - started
                 if follower is not None and follower.started is not None:
                     record["lease"] = follower.record()
+                    try:
+                        lease.close(follower.path, follower.cause if ceiling else "the builder's turn ended")
+                    except OSError:
+                        pass  # The record's completion still says it stopped; the holder's write is refused by it.
                 if ceiling and follower is not None:
                     reason = (f"{args.vendor} stopped: its holder ended its lease: {follower.ended}"
                               if follower.ended is not None else

@@ -27,6 +27,9 @@ CHECK_IN_SECONDS = 3000.0
 LEASE_FILE = "lease.json"
 CHECK_IN_FILE = "check-ins.jsonl"
 ACTIONS = ("renew", "hold", "end")
+# The launcher's last write once its builder has stopped; a holder's write after it is refused, so nothing renews a
+# builder that has already stopped while its record completes.
+STOPPED = "stopped"
 # A holder's write meets the launcher's read on Windows now and then; the replace is retried this long.
 REPLACE_RETRY_SECONDS = 2.0
 
@@ -115,10 +118,23 @@ def write(path, action: str, reason: str, holder_session: str | None) -> dict:
         raise LeaseError("unknown-lease-action", f"lease {action}: the actions are {', '.join(ACTIONS)}")
     path = Path(path)
     current = read(path)
+    if current is not None and current.get("action") in (STOPPED, "end"):
+        raise LeaseError("builder-stopped", "the builder has stopped" + (
+            ": its holder ended its lease" if current["action"] == "end" else f": {current.get('reason')}"))
     entry = {"schema_version": SCHEMA, "sequence": (current["sequence"] if current else 0) + 1, "at": _now(),
              "holder_session": holder_session, "action": action, "reason": reason}
     _replace(path, entry)
     return entry
+
+
+def close(path, reason: str) -> None:
+    """The launcher's terminal write, made as soon as its builder's process has ended, before its record completes."""
+    path = Path(path)
+    current = read(path)
+    if current is not None and current.get("action") == STOPPED:
+        return
+    _replace(path, {"schema_version": SCHEMA, "sequence": (current["sequence"] if current else 0) + 1, "at": _now(),
+                    "holder_session": None, "action": STOPPED, "reason": reason})
 
 
 class Follower:
@@ -138,6 +154,7 @@ class Follower:
         self.seen: bytes | None = None
         self.sequence = 0
         self.started: float | None = None
+        self.started_at: str | None = None
         self.base: float | None = None
         self.renewals = self.holds = 0
         self.last_renewal_at: str | None = None
@@ -151,6 +168,7 @@ class Follower:
             return  # A later attempt of the same launch runs under the same lease.
         start(self.path)
         self.started = self.base = self.awake()
+        self.started_at = _now()
 
     def _read(self) -> None:
         try:
@@ -196,7 +214,7 @@ class Follower:
 
     def record(self) -> dict:
         """The run record's lease block, rewritten with the record's own checkpoints."""
-        value = {"seconds": self.seconds, "renewals": self.renewals, "holds": self.holds,
+        value = {"seconds": self.seconds, "started_at": self.started_at, "renewals": self.renewals, "holds": self.holds,
                  "awake_seconds_run": round(self.awake() - self.started, 3) if self.started is not None else 0.0,
                  "awake_seconds_left": round(max(0.0, self.left), 3), "last_renewal_at": self.last_renewal_at,
                  "awake_clock": self.clock}

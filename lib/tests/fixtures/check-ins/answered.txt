@@ -1,11 +1,11 @@
 check-in for o/r#5, builder bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-running 2h38m wall, 2h32m awake; lease renewed 3 time(s), 1h30m awake left; quiet 4m
+running 2h38m wall, 2h32m awake; no lease: launched before the lease, under a fixed limit of unread; quiet 4m
 last steps: Bash: Run the shop's tests; Read: shop/pricing.py; Edit: shop/pricing.py
 cold reading: 4 round(s)
-  1. 1a2b3c4 success; standing 11
-  2. 2b3c4d5 success, reread: answered F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11; not answered none; new 7; standing 7
-  3. 3c4d5e6 success, reread: answered F1,F2,F3,F4,F5,F6,F7; not answered none; new 6; standing 6
-  4. 4d5e6f7 success, reread: answered F1,F2,F3,F4,F5,F6; not answered none; new 3; standing 3
+  1. 1a2b3c4 success; standing 11 (F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11)
+  2. 2b3c4d5 success, reread: answered F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11; not answered none; new 7 (F1,F2,F3,F4,F5,F6,F7); standing 7
+  3. 3c4d5e6 success, reread: answered F1,F2,F3,F4,F5,F6,F7; not answered none; new 6 (F1,F2,F3,F4,F5,F6); standing 6
+  4. 4d5e6f7 success, reread: answered F1,F2,F3,F4,F5,F6; not answered none; new 3 (F1,F2,F3); standing 3
     stands: shop/orders.py:41 — missing-reason — nothing says why the order total is rounded here (1)
     stands: shop/orders.py:42 — missing-reason — nothing says why the order total is rounded here (2)
     stands: shop/orders.py:43 — missing-reason — nothing says why the order total is rounded here (3)

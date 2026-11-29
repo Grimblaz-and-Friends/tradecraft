@@ -301,9 +301,10 @@ def _plan(situation: str, lease_seconds: float | None, check_in_seconds: float |
         # Past its third check-in by one interval, so the holder's third renewal lands while it runs.
         plan["runs_seconds"] = max(3 * check_in, lease_value) + check_in
     elif situation == "standby":
-        # Held a moment after the start for two leases; it then runs half a lease more and ends.
-        plan.update(hold_after=lease_value / 8, hold_for=2 * lease_value)
-        plan["runs_seconds"] = plan["hold_after"] + plan["hold_for"] + lease_value / 2
+        # Held a moment after the start for far longer than it runs, as a standby holds the awake clock, so a
+        # builder a loaded machine slows still spends almost none of its lease; it ends after two leases and a half.
+        plan.update(hold_after=lease_value / 8, hold_for=60 * lease_value)
+        plan["runs_seconds"] = plan["hold_after"] + 2 * lease_value + lease_value / 2
     else:
         plan["runs_seconds"] = 20 * lease_value
     return plan

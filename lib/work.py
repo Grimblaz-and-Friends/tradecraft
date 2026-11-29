@@ -13918,6 +13918,15 @@ def _launch_stretch(state, args, store, implementation_root, branch, block, text
     window = next((line for line in (out.read_bytes().decode("utf-8", "replace").splitlines()
                                      if out.is_file() else []) if line.startswith("implementer: window")), None)
     if window:
+        try:
+            line = json.loads(window.split("implementer: window ", 1)[1])
+        except (IndexError, ValueError):
+            line = None
+        if isinstance(line, dict):
+            # The launcher's latest return assumes nobody renews the lease, so the line says that beside it.
+            line["lease"] = {**block["lease"], "note": "the latest return holds only where nobody renews the lease; "
+                             "a builder renewed at each check-in runs on to ready"}
+            window = "implementer: window " + json.dumps(line, ensure_ascii=True)
         print(window, flush=True)
     _note_cap_outcome("handed-off", bundle=str(request_path))
     added = after(dispatch_id) if after is not None else {}
@@ -13935,8 +13944,8 @@ def _launch_stretch(state, args, store, implementation_root, branch, block, text
 # --- after ready: one send-back and the catch-up resume, both to the builder that reported ready -----
 # Design: lib/DESIGN.md#the-builder-route
 
-# The entrance's default for every stage but a build and a handoff: a resume carries one batch of fixes or
-# one merge, with the checks it makes stale, and a longer one takes an override reason the release report lists.
+# A hand-started record's send-back and catch-up limit, and the release report's default for one from before the
+# lease: a launched resume runs under the lease and takes no figure.
 DEFAULT_SEND_BACK_TIMEOUT_SECONDS = 3600.0
 SEND_BACK_HEADER = (b"Re-run the checks your changes make stale, answer each point, post proof and then "
                     b"a new readiness record.\n\n")
@@ -14458,12 +14467,12 @@ def _wait_command(args: argparse.Namespace) -> int:
                              plugin_root=Path(__file__).resolve().parent.parent)
 
 
-def _leased_launch(store: Path, work: str, instalment: str | None, *, stopped: bool = False) -> tuple[dict, dict]:
+def _leased_launch(store: Path, work: str, instalment: str | None, *, reading: bool = False) -> tuple[dict, dict]:
     """The launch a lease command or check-in acts on: the work's live launched builder, scoped by instalment.
 
-    With STOPPED, the last leased launch once its builder has stopped, so a holder returning to a lapsed or
-    stopped builder reads its health the way a check-in does before restarting it. Each refusal names why
-    there is nothing to act on. Design: lib/DESIGN.md#the-builder-route
+    With READING, as a check-in asks, the last launch once its builder has stopped, and a launch from before the
+    lease too, so a holder returning to any stopped builder reads its health the way a check-in does before
+    restarting it. Each refusal names why there is nothing to act on. Design: lib/DESIGN.md#the-builder-route
     """
     found = [pointer for pointer in launch_tree.live_launches(store)
              if str(pointer.get("work", "")).lower() == work.lower()]
@@ -14484,17 +14493,20 @@ def _leased_launch(store: Path, work: str, instalment: str | None, *, stopped: b
         if not bundles:
             raise RouteRefused("no-live-builder", f"no builder of {work} has been launched")
         _order, run_path, request, _run = bundles[-1]
+        if request.get("started_by") == "hand":
+            raise RouteRefused("hand-started-not-leased", f"the builder of {work} was started by hand: the owner "
+                               "started that session and sees it there, and no lease bounds it")
+        if reading:
+            return {"dispatch_id": request.get("dispatch_id"), "request": str(_bundle_file(
+                Path(run_path), ".request.json")), "run": str(run_path), "work": work}, request
         if lease.of(request) is None:
             raise RouteRefused("launch-has-no-lease", f"the builder launch {request.get('dispatch_id')} was made "
                                "before the lease and keeps its fixed limit; it has no lease to renew")
-        if stopped:
-            return {"dispatch_id": request.get("dispatch_id"), "request": str(_bundle_file(
-                Path(run_path), ".request.json")), "run": str(run_path), "work": work}, request
         raise RouteRefused("builder-stopped", f"the builder launch {request.get('dispatch_id')} has ended; "
                            "read the decision, and restart it with run handoff --resume-reason where it is healthy")
     pointer = launched[0]
     request = json.loads(Path(pointer["request"]).read_bytes())
-    if lease.of(request) is None:
+    if lease.of(request) is None and not reading:
         raise RouteRefused("launch-has-no-lease", f"the builder launch {pointer['dispatch_id']} was made before "
                            "the lease and keeps its fixed limit; it has no lease to renew")
     return pointer, request
@@ -14524,8 +14536,12 @@ def _lease_command(args: argparse.Namespace) -> int:
                            + (": its lease lapsed" if held.get("awake_seconds_left", 1) <= 0 else "")
                            + "; read the decision, and restart it with run handoff --resume-reason where it is "
                            "healthy")
-    entry = lease.write(lease.path_for(pointer["request"]), args.stage, args.reason.strip(),
-                        (args.holder_session_id or "").strip() or None)
+    try:
+        entry = lease.write(lease.path_for(pointer["request"]), args.stage, args.reason.strip(),
+                            (args.holder_session_id or "").strip() or None)
+    except lease.LeaseError as exc:
+        raise RouteRefused(exc.code, f"the builder launch {pointer['dispatch_id']}: {exc}; read the decision, and "
+                           "restart it with run handoff --resume-reason where it is healthy") from exc
     lease.append(lease.check_in_record(args.repo, args.issue), {
         "kind": "lease", "at": entry["at"], "dispatch": pointer["dispatch_id"], "instalment": args.instalment,
         "action": args.stage, "reason": entry["reason"], "sequence": entry["sequence"],
@@ -14544,7 +14560,7 @@ def _check_in_command(state: WorkState, args: argparse.Namespace) -> int:
     """
     work = f"{state.repo}#{state.issue_number}"
     store = state.record_root or records.default_record_root()
-    pointer, _request = _leased_launch(store, work, args.instalment, stopped=True)
+    pointer, _request = _leased_launch(store, work, args.instalment, reading=True)
     launch = builder_wait.Launch(pointer)
     launch.read_request()
     launch.read_run()

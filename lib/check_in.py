@@ -18,6 +18,8 @@ LIMIT_BYTES = 4096
 # The rounds in a row that tell a stuck flag from one answered on its next fix.
 LOOP_ROUNDS = 3
 LAST_STEPS = 3
+# A named flag is cut to this, so several loops on long flag lines still leave the reading within its bound.
+NAMED_LIMIT = 200
 CAN_TELL_NO = "Can tell: no"
 # The floor evaluation's outcomes, as the reading names them.
 FLOOR_STATES = {"builder-met": "passing", "ci-met": "passing", "builder-red": "failing", "pending": "pending",
@@ -69,16 +71,20 @@ def checks(reports: list[dict] | None) -> list[dict]:
                 isinstance(texts, list) and len(texts) == len(report.get("findings") or [])) else list(
                 report.get("findings") or [])
             reading = report.get("reading") if isinstance(report.get("reading"), dict) else None
+            ids = list(report.get("findings") or [])
             entry = {"head": report.get("head"), "outcome": report.get("outcome"), "standing": len(findings),
-                     "findings": findings, "outside": len(report.get("outside") or [])}
+                     "findings": findings, "ids": ids, "outside": len(report.get("outside") or [])}
             if reading is not None:
                 earlier = reading.get("earlier") or []
                 entry["mode"] = reading.get("mode") or "first"
                 entry["answered"] = [flag["id"] for flag in earlier if flag.get("verdict") == "answered"]
                 entry["not_answered"] = [flag["id"] for flag in earlier if flag.get("verdict") == "not-answered"]
-                entry["carried"] = [flag["flag"] for flag in earlier if flag.get("verdict") == "not-answered"]
+                # Only a carried flag that still stands counts toward a loop: one now outside the change needs nothing.
+                entry["carried"] = [flag["flag"] for flag in earlier if flag.get("verdict") == "not-answered"
+                                    and flag["flag"] in findings]
                 entry["new"] = [finding for finding in findings
                                 if finding not in entry["carried"] and finding != CAN_TELL_NO]
+                entry["new_ids"] = [identity for identity, finding in zip(ids, findings) if finding in entry["new"]]
             entries.append(entry)
         found.append({"check": _label(key), "stage": key[0], "rounds": entries})
     return found
@@ -102,7 +108,8 @@ def loops(found: list[dict]) -> list[str]:
                 run = {flag: run.get(flag, 0) + 1 for flag in entry.get("carried", [])}
                 stuck = [flag for flag, count in run.items() if count >= LOOP_ROUNDS]
                 if stuck:
-                    named.append(f"loop: the {check['check']}'s flag {stuck[0]} is not answered at "
+                    flag = stuck[0] if len(stuck[0]) <= NAMED_LIMIT else stuck[0][:NAMED_LIMIT - 3] + "..."
+                    named.append(f"loop: the {check['check']}'s flag {flag} is not answered at "
                                  f"{run[stuck[0]]} rereads in a row")
                     break
             else:
@@ -135,8 +142,11 @@ def _round_line(number: int, entry: dict) -> str:
     line = f"  {number}. {_short(entry['head'])} {entry.get('outcome') or 'no outcome'}"
     if "mode" in entry and entry["mode"] != "first":
         line += (f", {entry['mode']}: answered {','.join(entry['answered']) or 'none'}; "
-                 f"not answered {','.join(entry['not_answered']) or 'none'}; new {len(entry['new'])}")
+                 f"not answered {','.join(entry['not_answered']) or 'none'}; new {len(entry['new'])}"
+                 + (f" ({','.join(entry['new_ids'])})" if entry.get("new_ids") else ""))
     line += f"; standing {entry['standing']}"
+    if entry.get("ids") and not ("mode" in entry and entry["mode"] != "first"):
+        line += f" ({','.join(entry['ids'])})"
     if entry["outside"]:
         line += f"; outside the change {entry['outside']}"
     return line
@@ -148,10 +158,13 @@ def compose(builder: dict, found: list[dict], floor: str, named: list[str]) -> s
     BUILDER holds the dispatch, its wall and awake running time, renewals, awake time left, quiet time and last
     steps, read once from the launch's records.
     """
+    timing = (f"lease renewed {builder.get('renewals') or 0} time(s), {_span(builder.get('awake_seconds_left'))} "
+              "awake left" if builder.get("lease_seconds") else
+              # A launch from before the lease keeps its fixed limit, so the reading names that in place of a lease.
+              f"no lease: launched before the lease, under a fixed limit of {_span(builder.get('limit_seconds'))}")
     head = [f"check-in for {builder.get('work')}, builder {builder.get('dispatch')}",
             f"running {_span(builder.get('running_seconds'))} wall, {_span(builder.get('awake_seconds_run'))} awake; "
-            f"lease renewed {builder.get('renewals') or 0} time(s), {_span(builder.get('awake_seconds_left'))} "
-            f"awake left; quiet {_span(builder.get('quiet_seconds'))}",
+            f"{timing}; quiet {_span(builder.get('quiet_seconds'))}",
             "last steps: " + ("; ".join(builder.get("last_steps") or []) or "none read")]
     tail = [f"floor at head {_short(builder.get('head'))}: {floor}",
             "names: " + ("; ".join(named) if named else "nothing")]

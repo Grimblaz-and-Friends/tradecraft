@@ -95,6 +95,16 @@ def test_1045_a_renewal_for_a_builder_whose_lease_lapsed_is_refused_and_writes_n
     assert not lease.path_for(pointer["request"]).exists() and not check_in_record().exists()
 
 
+def test_1045_a_renewal_after_the_launcher_closed_the_lease_is_refused_and_writes_no_row(
+        tmp_path, monkeypatch, holder, quiet_report, stub):
+    stub()
+    _state, pointer = handed_off(monkeypatch, holder, tmp_path)
+    lease.close(lease.path_for(pointer["request"]), "lease-lapsed")
+    assert lease_refusal(holder) == "builder-stopped"
+    assert lease.read(lease.path_for(pointer["request"]))["action"] == lease.STOPPED
+    assert not check_in_record().exists()
+
+
 def test_1045_a_renewal_for_an_ended_builder_is_refused_builder_stopped(tmp_path, holder):
     state = stored(tmp_path, *PLANNED)
     launch(state, "stretch", 5, handoff={"lease": lease.block()})
@@ -271,18 +281,21 @@ def test_1045_every_new_stop_reason_is_answered_by_the_builders_stop_step():
         assert reason in work.BUILDER_MODE_REASONS and handoff.ANSWERS[reason] == "stop"
 
 
-def test_1045_a_restart_after_an_ended_lease_delivers_the_owners_direction_to_the_builder(
-        tmp_path, monkeypatch, holder, quiet_report, stub):
+@pytest.mark.parametrize("cause", ["lease-ended", "lease-lapsed"])
+def test_1045_a_restart_after_a_lease_stop_delivers_the_holders_reason_to_the_builder(
+        tmp_path, monkeypatch, holder, quiet_report, stub, cause):
     from test_after_ready import resumable, stub_argv, SESSION
     from test_handoff_stage import run
     claude_machine()
     stub()
     state = with_pull_request(stored(tmp_path, *PLANNED))
     stopped = resumable(state, tmp_path, ready=False)
-    stopped_run(state, stopped, outcome="interrupted", interruption_cause="lease-ended",
-                lease_ended_reason="work off the brief")
-    assert work.decide(state, RULES).reason == "lease-ended"
-    direction = "the owner says: drop the relay change and finish rows 1 to 3"
+    stopped_run(state, stopped, outcome="interrupted", interruption_cause=cause,
+                **({"lease_ended_reason": "work off the brief"} if cause == "lease-ended" else {}))
+    assert work.decide(state, RULES).reason == cause
+    # The owner's direction after an end; after a lapse, the holder's reading of the builder's health.
+    direction = ("the owner says: drop the relay change and finish rows 1 to 3" if cause == "lease-ended" else
+                 "healthy at its last check-in: cold reading falling 7, 6, 3; floor passing")
     assert run(monkeypatch, holder, state, "handoff", "--resume-reason", direction) == 0
     argv, pointer = stub_argv()
     assert argv[argv.index("--resume") + 1] == SESSION
@@ -333,6 +346,22 @@ def test_1045_a_leased_wait_still_ends_at_the_builders_end_and_names_the_decisio
     code, out = watch(clock, tmp_path / "check-ins.jsonl")
     assert code == 0 and clock.now < T0 + timedelta(seconds=700)
     assert "lease-lapsed" in out and "read the decision once: python -B" in out
+
+
+def test_1045_a_check_in_reads_a_stopped_launch_from_before_the_lease_and_names_its_fixed_limit(
+        tmp_path, monkeypatch, holder, quiet_report, capsys):
+    state = with_pull_request(stored(tmp_path, *PLANNED))
+    ceiling = launch(state, "stretch", 5, handoff={"timeout_seconds": 28800.0}, caller_limit_seconds=28800.0)
+    stopped_run(state, ceiling, outcome="interrupted", interruption_cause="ceiling")
+    monkeypatch.setattr(work, "_read_policy_state", lambda *a, **k: state)
+    monkeypatch.setattr(work, "_capture_policy_snapshot", lambda *a, **k: None)
+    capsys.readouterr()
+    assert direct(holder, "check-in") == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"check-in for o/r#5, builder {ceiling}\n")
+    assert "no lease: launched before the lease, under a fixed limit of 8h00m" in out
+    # Renewing it is still refused: it has no lease.
+    assert lease_refusal(holder) == "launch-has-no-lease"
 
 
 def test_1045_a_pre_lease_wait_keeps_its_bound_and_ends_at_no_check_in(tmp_path, launcher):
