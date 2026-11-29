@@ -69,7 +69,8 @@ def test_the_standard_the_reader_is_given_is_the_one_the_first_instalment_left()
                           stdin=subprocess.DEVNULL)
     if base.returncode != 0:
         pytest.skip("this checkout does not hold the commit the standard is compared with")
-    before = subprocess.run(["git", "-C", str(LIB.parent), "show", "01011b2:skills/authoring/references/code-reasons.md"],
+    named = "01011b2:" + STANDARD.relative_to(LIB.parent).as_posix()
+    before = subprocess.run(["git", "-C", str(LIB.parent), "show", named],
                             capture_output=True, check=True, stdin=subprocess.DEVNULL).stdout
     assert STANDARD.read_bytes().replace(b"\r\n", b"\n") == before.replace(b"\r\n", b"\n")
 
