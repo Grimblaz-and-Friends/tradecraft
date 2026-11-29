@@ -6692,11 +6692,11 @@ BUILDER_ROUTE_ARTIFACT_DETAIL = ("the holder writes or revises the plan and post
 # A stopped builder goes on by its holder's restart once the holder has read it healthy; only a Shape stop, which
 # says the agreed change is the wrong change, and a builder in a bad state go to the owner. Each stopped decision
 # names its way. Design: lib/DESIGN.md#the-builder-route
-HOLDER_RESTART_WAY = ("run handoff --resume-reason TEXT once the holder has read the builder's health and found it "
-                      "progressing, a commit pushed or a check reported since its last launch began; a builder in a "
-                      "bad state, or one that ended on its own with neither, goes to the owner with the reading and a "
-                      "recommendation, unless an earlier \"let it go on\" covers that state, which restarts it with "
-                      "that answer as its reason")
+HOLDER_RESTART_WAY = ("run check-in once, then run handoff --resume-reason TEXT where its reading shows the builder "
+                      "progressing, a commit pushed or a check reported since its last launch began; a progressing "
+                      "builder whose reading names only a state an earlier \"let it go on\" covers restarts with that "
+                      "answer as its reason, and one in another bad state, or one that ended on its own with neither "
+                      "a commit nor a check, goes to the owner with the reading and a recommendation")
 OWNER_DIRECTION_WAY = ("run handoff --resume-reason TEXT carrying the owner's direction, once the owner gives it")
 SHAPE_WAY = "the owner's: a Shape stop goes to the owner, and the builder resumes on the owner's word"
 
@@ -14576,6 +14576,34 @@ def _lease_command(args: argparse.Namespace) -> int:
     return 0
 
 
+CHECK_IN_READ_TRIES = 5
+CHECK_IN_READ_PAUSE_SECONDS = 0.2
+
+
+def _progress_since(state: WorkState, launch: builder_wait.Launch, reports: list | None) -> dict | None:
+    """What the builder has done since this launch began: commits at the pull request's head and check reports
+    posted, each counted from the launch's builder start, so the holder can tell a progressing builder from one
+    that ended with neither. Design: lib/DESIGN.md#the-builder-route
+    """
+    started = launch.builder_started or launch.started
+    if started is None:
+        return None
+    posted = {str(comment.get("id")): comment.get("created_at") for comment in state.issue_comments}
+    checks = 0
+    for report in reports or ():
+        when = builder_wait._moment(posted.get(str(report.get("comment"))))
+        if report.get("counts") and when is not None and when > started:
+            checks += 1
+    commits = None
+    head, root = _head_sha(state), (launch.request or {}).get("root")
+    if head and root and Path(str(root)).is_dir():
+        # Read from the builder's registered tree at the pushed head, never its working files.
+        counted = _git_unchecked(["rev-list", "--count", f"--since={started.isoformat()}", head], Path(str(root)))
+        if not counted.returncode and counted.stdout.strip().isdigit():
+            commits = int(counted.stdout.strip())
+    return {"since": started.isoformat().replace("+00:00", "Z"), "commits": commits, "checks": checks}
+
+
 def _check_in_command(state: WorkState, args: argparse.Namespace) -> int:
     """Print the check-in reading from this run's one read of the change, and record it; launch and post nothing.
 
@@ -14586,8 +14614,17 @@ def _check_in_command(state: WorkState, args: argparse.Namespace) -> int:
     store = state.record_root or records.default_record_root()
     pointer, _request = _leased_launch(store, work, args.instalment, reading=True)
     launch = builder_wait.Launch(pointer)
-    launch.read_request()
-    launch.read_run()
+    # The launcher replaces its run record while the builder runs, and Windows refuses a read that meets the
+    # replace, so the read is tried again for a moment rather than failing the check-in.
+    for attempt in range(CHECK_IN_READ_TRIES):
+        try:
+            launch.read_request()
+            launch.read_run()
+            break
+        except PermissionError:
+            if attempt == CHECK_IN_READ_TRIES - 1:
+                raise
+            time.sleep(CHECK_IN_READ_PAUSE_SECONDS)
     if launch.log is not None:
         try:
             launch.log.read()
@@ -14610,7 +14647,8 @@ def _check_in_command(state: WorkState, args: argparse.Namespace) -> int:
              if run_record.get("completed_at") else None)
     builder = {"work": work, "dispatch": pointer["dispatch_id"], "head": _head_sha(state), "ended": ended,
                "last_steps": [step.text() for step in (launch.log.steps[-check_in.LAST_STEPS:]
-                                                        if launch.log else [])], **values}
+                                                        if launch.log else [])],
+               "progress": _progress_since(state, launch, checks.get("check_reports")), **values}
     text = check_in.compose(builder, found, floor, named)
     lease.append(record, check_in.row(now, builder, args.instalment, text, named, floor))
     sys.stdout.write(text)

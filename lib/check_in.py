@@ -182,6 +182,12 @@ def compose(builder: dict, found: list[dict], floor: str, named: list[str]) -> s
             *([f"ended: {_cut(ended)} (UTC)"] if ended else []),
             f"running {_span(builder.get('running_seconds'))} wall, {_span(builder.get('awake_seconds_run'))} awake; "
             f"{timing}; quiet {_span(builder.get('quiet_seconds'))}",
+            # The progress a restart needs, counted from this launch's start.
+            *([f"since this launch began at {builder['progress']['since']} (UTC): "
+               + ("commits unread" if builder["progress"].get("commits") is None else
+                  f"{builder['progress']['commits']} commit(s) at the head")
+               + f", {builder['progress'].get('checks', 0)} check report(s) posted"]
+              if isinstance(builder.get("progress"), dict) else []),
             _cut("last steps: " + ("; ".join(builder.get("last_steps") or []) or "none read"), 3 * NAMED_LIMIT)]
     floor_line = (f"floor at head {_short(builder.get('head'))}: {floor}" if builder.get("head") else
                   f"floor: no pull request head to read yet: {floor}")
