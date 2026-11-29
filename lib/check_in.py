@@ -27,6 +27,8 @@ FLOOR_STATES = {"builder-met": "passing", "ci-met": "passing", "builder-red": "f
 def _span(seconds) -> str:
     if seconds is None:
         return "unread"
+    if seconds < 60:
+        return f"{int(seconds)}s"  # A fixture's short lease still reads as time left.
     minutes = int(seconds) // 60
     return f"{minutes // 60}h{minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
 
@@ -61,7 +63,11 @@ def checks(reports: list[dict] | None) -> list[dict]:
     for key, rounds in grouped.items():
         entries = []
         for report in rounds:
-            findings = list(report.get("findings") or [])
+            # A finding's text where the report gives it, so a carried flag is matched by what it says.
+            texts = report.get("finding_texts")
+            findings = [text or finding for finding, text in zip(report.get("findings") or [], texts)] if (
+                isinstance(texts, list) and len(texts) == len(report.get("findings") or [])) else list(
+                report.get("findings") or [])
             reading = report.get("reading") if isinstance(report.get("reading"), dict) else None
             entry = {"head": report.get("head"), "outcome": report.get("outcome"), "standing": len(findings),
                      "findings": findings, "outside": len(report.get("outside") or [])}

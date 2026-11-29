@@ -729,6 +729,12 @@ _SYNTHETIC_TAGS = ("<task-notification", "<system-reminder", "<ci-monitor-event"
 _SYNTHETIC_TURNS = frozenset({"task_notification", "auto_continuation", "host_synthetic", "system"})
 # A background task's end notice names the call that started it.
 _NOTICE_CALL = re.compile(r"<tool-use-id>\s*([^<\s]+)\s*</tool-use-id>")
+# The holder's direct commands on a launched builder: they read it or renew its lease and act on nothing else,
+# so a `run` written in one's --reason is never a stage. Design: lib/DESIGN.md#the-builder-route
+HOLDER_DIRECT = frozenset({"wait", "check-in", "lease"})
+# Keep-warm's rule for a first call that rewrote the cache; a test pins these to keep_warm's own.
+WRITE_ALLOWANCE_TOKENS = 20000
+WRITE_SHARE = 0.05
 
 
 def _words(segment):
@@ -835,7 +841,7 @@ def _call_kinds(name, tool_input, builder, change):
     for segment in _SEGMENT.split(command):
         words = _words(segment)
         program, arguments = _program(words)
-        if program == "work.py" and "run" in arguments:
+        if program == "work.py" and "run" in arguments and _command_word(arguments) not in HOLDER_DIRECT:
             kinds.add("work-run")  # The read-only decision has no `run`.
         elif program in LAUNCHERS:
             kinds.add("launcher")
@@ -847,13 +853,23 @@ def _call_kinds(name, tool_input, builder, change):
     return kinds, description if len(description) <= 200 else description[:197] + "..."
 
 
-def _starts_wait(name, tool_input):
-    """Whether a tool call runs the entrance's `wait`, the read a holder starts in its background after a launch."""
+def _runs_entrance(name, tool_input, word):
+    """Whether a tool call runs the entrance's direct command WORD."""
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if name not in SHELL_TOOLS or not isinstance(command, str):
         return False
-    return any(program == "work.py" and _command_word(arguments) == "wait"
+    return any(program == "work.py" and _command_word(arguments) == word
                for program, arguments in (_program(_words(segment)) for segment in _SEGMENT.split(command)))
+
+
+def _starts_wait(name, tool_input):
+    """Whether a tool call runs the entrance's `wait`, the read a holder starts in its background after a launch."""
+    return _runs_entrance(name, tool_input, "wait")
+
+
+def _runs_check_in(name, tool_input):
+    """Whether a tool call runs the entrance's `check-in`, the read a holder makes at each of its builder's check-ins."""
+    return _runs_entrance(name, tool_input, "check-in")
 
 
 # The entrance's options that take no value, so the word after one can still be its command. Written out, because
@@ -1064,3 +1080,89 @@ def launch_calls(session: str | None, start: datetime | str | None, end: datetim
     calls = _listed(found, LAUNCHING)
     reason = "; ".join(gaps) or None
     return {"status": "found" if calls else "unknown" if gaps else "none", "calls": calls, "reason": reason}
+
+
+def cache_rewrite(tokens):
+    """Keep-warm's reason a call's first read rewrote the cache, or None for a call that read it."""
+    if not isinstance(tokens, dict):
+        return "its first call's usage was not read"
+    read, wrote = tokens.get("cache_read", 0), tokens.get("cache_creation", 0)
+    if read == 0:
+        return f"its first call read nothing and wrote {wrote}"
+    if wrote > max(WRITE_ALLOWANCE_TOKENS, WRITE_SHARE * read):
+        return f"its first call wrote {wrote} against a read of {read}"
+    return None
+
+
+def check_in_turns(session: str | None, start: datetime | str | None, end: datetime | str | None, *,
+                   home=None) -> dict:
+    """Each holder turn over [start, end) that ran the entrance's `check-in`, with that turn's replies.
+
+    A turn begins at a reply after a finished turn or a prompt, as ``_activity`` reads one, and holds every reply up
+    to the next. Each turn carries its replies' ledger entries in order, the reply ids whose usage the transcript
+    lacks, its first call's tokens and keep-warm's reading of them, and whether a compaction boundary fell since the
+    previous check-in turn (or the window's start), because a check-in exists to land while the conversation is still
+    cached. Design: lib/DESIGN.md#the-builder-route
+    """
+    try:
+        start, end = _bound(start, "start"), _bound(end, "end")
+        identity = session_identity(session) if isinstance(session, str) and session.strip() else None
+        if identity is None:
+            raise TranscriptError("Claude session identity is unavailable")
+        projects, _ = projects_directory(home)
+        main, replies, gaps, _sources = snapshot(projects, identity)
+        records = list(_records(main))
+    except (OSError, UnicodeError, TranscriptError) as exc:
+        return {"status": "unknown", "turns": [], "reason": str(exc)}
+    ledger = {reply["id"]: reply for reply in replies if reply["agent_id"] is None}
+    faults = {gap["reply_id"]: gap["reason"] for gap in gaps if gap.get("reply_id")}
+    turns, current, waits = [], None, set()
+    previous, turn_open, prompted, compacted = None, False, False, False
+    for location, record in records:
+        if record is None or record.get("isSidechain") is True:
+            continue
+        if record.get("type") == "system" and record.get("subtype") == "compact_boundary":
+            when = timestamp(record.get("timestamp"))
+            compacted = compacted or when is None or when >= start
+            continue
+        if record.get("type") == "user":
+            prompted = prompted or _prompt_kind(record, waits) is not None
+            continue
+        message = record.get("message")
+        if record.get("type") != "assistant" or not isinstance(message, dict) or message.get("model") == "<synthetic>":
+            continue
+        message_id = message.get("id") or location
+        if message_id != previous:
+            if current is None or not turn_open or prompted:
+                current = {"replies": [], "check_in": None}
+                turns.append(current)
+            current["replies"].append(message_id)
+            previous, prompted = message_id, False
+        for block in message.get("content") or []:
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            if isinstance(block.get("id"), str) and _starts_wait(block.get("name"), block.get("input")):
+                waits.add(block["id"])
+            when = timestamp(record.get("timestamp"))
+            if (current["check_in"] is None and when is not None and start <= when < end
+                    and _runs_check_in(block.get("name"), block.get("input"))):
+                command = " ".join(str((block.get("input") or {}).get("command")).split())
+                current["check_in"] = {"call_at": when.isoformat(), "call_id": block.get("id"),
+                                       "description": command if len(command) <= 200 else command[:197] + "...",
+                                       "compacted_before": compacted}
+                compacted = False
+        turn_open = message.get("stop_reason") == "tool_use"
+    found = []
+    for turn in turns:
+        if turn["check_in"] is None:
+            continue
+        priced = [ledger[identity] for identity in turn["replies"] if identity in ledger]
+        missing = [{"reply_id": identity, "reason": faults.get(identity, "the reply has no usage in the transcript")}
+                   for identity in turn["replies"] if identity not in ledger]
+        first = ledger.get(turn["replies"][0])
+        rewrite = cache_rewrite(first["tokens"] if first else None)
+        found.append({**turn["check_in"], "reply_ids": list(turn["replies"]), "replies": priced, "unpriced": missing,
+                      "first_call": first["tokens"] if first else None,
+                      "cache": "unknown" if first is None else "wrote" if rewrite else "read",
+                      "cache_reason": rewrite})
+    return {"status": "found" if found else "none", "turns": found, "reason": None}

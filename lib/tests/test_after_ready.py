@@ -96,14 +96,14 @@ def test_1011_the_final_pass_launches_nothing_but_one_send_back(
         assert refused(monkeypatch, holder, state, stage) == "final-pass-launches-nothing", stage
     assert refused(monkeypatch, holder, state, "send-back") == "dispatch-absent"
     assert refused(monkeypatch, holder, state, "send-back", "--dispatch", words(tmp_path),
-                   "--timeout-seconds", "3601") == "limit-above-default"
+                   "--timeout-seconds", "3601") == "stretch-is-leased"
     capsys.readouterr()
     transport = Recorder()
     assert run(monkeypatch, holder, state, "send-back", "--dispatch", words(tmp_path), transport=transport) == 0
     out = capsys.readouterr().out
     second = next(request for request in hand_requests() if request["dispatch_id"] != first["dispatch_id"])
     assert second["handoff"]["resume_of"] == first["dispatch_id"]
-    assert second["handoff"]["send_back"]["timeout_seconds"] == 3600
+    assert "timeout_seconds" not in second["handoff"]["send_back"]
     assert ("Re-run the checks your changes make stale, answer each point, post proof and then a new readiness record.\n\n"
             "Point 1: the floor skips lib/new.py.\n") in out and second["dispatch_id"] in out
     [(endpoint, body)] = transport.posted
@@ -175,18 +175,20 @@ def stub_argv():
     return json.loads((Path(pointer["request"]).parent / "argv.json").read_bytes()), pointer
 
 
-def test_1011_a_stopped_builder_resumes_with_the_limit_its_resume_declares(
+def test_1045_a_stopped_builder_resumes_under_a_lease_and_refuses_a_fixed_limit(
         tmp_path, monkeypatch, holder, quiet_report, stub):
     claude_machine()
     stub()
     state = with_pull_request(stored(tmp_path, *PLANNED))
     resumable(state, tmp_path, ready=False)
-    assert run(monkeypatch, holder, state, "handoff", "--resume-reason", "go on", "--timeout-seconds", "30000",
-               "--budget-override-reason", "a long change") == 0
+    assert refused(monkeypatch, holder, state, "handoff", "--resume-reason", "go on", "--timeout-seconds",
+                   "30000", "--budget-override-reason", "a long change") == "stretch-is-leased"
+    assert not list(work.launch_tree.pointer_directory(work.records.default_record_root()).glob("*.json"))
+    assert run(monkeypatch, holder, state, "handoff", "--resume-reason", "go on") == 0
     argv, pointer = stub_argv()
-    assert argv[argv.index("--resume") + 1] == SESSION and argv[argv.index("--timeout-seconds") + 1] == "30000"
+    assert argv[argv.index("--resume") + 1] == SESSION and argv[argv.index("--lease-seconds") + 1] == "7200"
     request = json.loads(Path(pointer["request"]).read_bytes())
-    assert request["handoff"]["resume_limit"] == {"timeout_seconds": 30000.0, "override_reason": "a long change"}
+    assert request["handoff"]["lease"] == work.lease.block() and "resume_limit" not in request["handoff"]
 
 
 def test_1011_a_recovery_restart_composes_from_what_its_handoff_carried(
@@ -236,7 +238,8 @@ def test_1011_a_launched_builder_is_resumed_in_its_own_session(
     [pointer] = [json.loads(path.read_bytes()) for path in
                  work.launch_tree.pointer_directory(work.records.default_record_root()).glob("*.json")]
     argv = json.loads((Path(pointer["request"]).parent / "argv.json").read_bytes())
-    assert argv[argv.index("--resume") + 1] == SESSION and argv[argv.index("--timeout-seconds") + 1] == "3600"
+    assert argv[argv.index("--resume") + 1] == SESSION and argv[argv.index("--lease-seconds") + 1] == "7200"
+    assert "--timeout-seconds" not in argv
     sent = Path(argv[argv.index("--dispatch") + 1]).read_bytes()
     request = json.loads(Path(pointer["request"]).read_bytes())
     assert request["handoff"]["resume_of"] == first
@@ -308,12 +311,14 @@ def test_1011_the_release_report_carries_the_builder_route(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("stage", ["send-back", "catch-up"])
-def test_1011_a_resume_above_its_default_needs_an_override_reason(stage):
-    above = SimpleNamespace(stage=stage, timeout_seconds=3601.0, budget_override_reason=None)
-    with pytest.raises(work.RouteRefused, match="limit-above-default.*--budget-override-reason"):
-        work._resume_limit(above)
-    assert work._resume_limit(SimpleNamespace(stage=stage, timeout_seconds=7200.0,
-                                              budget_override_reason="a long merge")) == 7200.0
+def test_1045_a_resume_after_ready_runs_under_the_lease_and_takes_no_figure(stage):
+    for given in ({"timeout_seconds": 3601.0, "budget_override_reason": None},
+                  {"timeout_seconds": 7200.0, "budget_override_reason": "a long merge"},
+                  {"timeout_seconds": None, "budget_override_reason": "a long merge"}):
+        with pytest.raises(work.RouteRefused, match="stretch-is-leased"):
+            work._resume_limit(SimpleNamespace(stage=stage, **given))
+    assert work._resume_limit(SimpleNamespace(stage=stage, timeout_seconds=None,
+                                              budget_override_reason=None)) is None
 
 
 class Failing(Recorder):
@@ -325,8 +330,7 @@ def test_1011_each_resume_is_reported_once_and_a_send_back_is_spent_by_its_launc
         tmp_path, monkeypatch, holder, quiet_report, no_spawn):
     state, first = ready_hand(tmp_path, monkeypatch, holder)
     state.synchronization = {**CLEAR, "behind": True, "strict": True, "base": {"sha": "c" * 40}}
-    assert run(monkeypatch, holder, state, "catch-up", "--timeout-seconds", "7200",
-               "--budget-override-reason", "a long merge") == 0
+    assert run(monkeypatch, holder, state, "catch-up") == 0
     [caught] = [request["dispatch_id"] for request in hand_requests() if request != first]
     post(state, readiness_record(caught), 40)
     work._complete_readied_hand_records(state)
@@ -341,7 +345,8 @@ def test_1011_each_resume_is_reported_once_and_a_send_back_is_spent_by_its_launc
     assert len(hand_requests()) == 3 and f"dispatch={sent['dispatch_id']} -->" in transport.posted[0][1]
     report = work._builder_route_report(state)
     assert [(entry["dispatch"], entry["base"]) for entry in report["catch_up_resumes"]] == [(caught, "c" * 40)]
-    assert [entry["stage"] for entry in report["limits"]] == ["catch-up"]
+    # A resume after ready runs under the lease, so no raised limit is left to list.
+    assert report["limits"] == []
 
 
 def test_1011_a_clean_ready_report_is_the_final_pass_until_the_release_report(

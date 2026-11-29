@@ -348,14 +348,19 @@ def _span(seconds) -> str:
     return f"{minutes // 60}h{minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
 
 
+def _lease_span(seconds) -> str:
+    # A fixture's lease of seconds still reads as time left, where whole minutes would read 0m.
+    return f"{int(seconds)}s" if seconds < 60 else _span(seconds)
+
+
 def status_line(work: str, values: dict) -> str:
     running = "running " + (_span(values["running_seconds"]) if values["running_seconds"] is not None else "for an "
                             "unread time")
     if values.get("lease_seconds"):
         renewals = values.get("renewals") or 0
         left = values.get("awake_seconds_left")
-        limit = (f" under a {_span(values['lease_seconds'])} lease, renewed {renewals} time"
-                 + ("" if renewals == 1 else "s") + (f", {_span(left)} awake left" if left is not None else ""))
+        limit = (f" under a {_lease_span(values['lease_seconds'])} lease, renewed {renewals} time"
+                 + ("" if renewals == 1 else "s") + (f", {_lease_span(left)} awake left" if left is not None else ""))
     else:
         limit = f" of {_span(values['limit_seconds'])}" if values["limit_seconds"] else " of an unread limit"
     quiet = f"quiet {_span(values['quiet_seconds'])}" if values["quiet_seconds"] is not None else "quiet unread"
