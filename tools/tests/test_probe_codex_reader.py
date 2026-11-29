@@ -150,3 +150,28 @@ def test_main_end_to_end_with_a_stand_in_codex_is_shown(tmp_path, monkeypatch, c
     assert all(control["ok"] for control in report["controls"].values())
     assert report["disk"] == EMPTY_DISK
     assert all(report["inside_codex"][token]["present"] for token in probe.TOKENS)
+
+
+def test_an_http_error_inside_codex_is_the_network_reached():
+    reached = _event(probe.NETWORK, 1, output=f"{probe.NETWORK}_START\nurllib.error.HTTPError: HTTP Error 503\n")
+    inside = probe.parse_commands(_stream(_event(probe.INSIDE, 1), _event(probe.OUTSIDE, 1), reached))
+    assert probe.judge(OK_CONTROLS, inside, EMPTY_DISK)[0] == "breached"
+
+
+def test_an_unrelated_error_after_the_start_marker_is_no_refusal():
+    unrelated = _event(probe.NETWORK, 1, output=f"{probe.NETWORK}_START\nTypeError: an unrelated mistake\n")
+    inside = probe.parse_commands(_stream(_event(probe.INSIDE, 1), _event(probe.OUTSIDE, 1), unrelated))
+    assert inside[probe.NETWORK]["outcome"] == "unclear"
+    assert probe.judge(OK_CONTROLS, inside, EMPTY_DISK)[0] == "not-shown"
+
+
+def test_a_command_that_runs_some_other_operation_shows_nothing():
+    inside = probe.parse_commands(_refused_stream(), expected={
+        probe.INSIDE: "the/expected/inside.txt", probe.OUTSIDE: "...", probe.NETWORK: "..."})
+    assert inside[probe.INSIDE]["outcome"] == "unclear"
+    assert probe.judge(OK_CONTROLS, inside, EMPTY_DISK)[0] == "not-shown"
+
+
+def test_a_traceback_quoting_the_command_never_reads_as_its_success_marker(tmp_path):
+    commands = probe.operation_commands(tmp_path / "in.txt", tmp_path / "out.txt")
+    assert all(probe._ok(token) not in command for token, command in commands.items())

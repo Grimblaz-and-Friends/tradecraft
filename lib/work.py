@@ -442,6 +442,8 @@ class WorkState:
     artifact_phase: ArtifactPhase | None = None
     artifact_author: ArtifactAuthor | None = None
     selected_bundles: dict[tuple[int, int], tuple | None] = field(default_factory=dict)
+    # The cold-reading `open`s found valid so far, each binding the reading it quotes, so no later `open` binds it.
+    bound_opens: dict[tuple[int, int], str] = field(default_factory=dict)
     cold_judgments: dict[tuple[int, int], dict[str, object]] = field(default_factory=dict)
     collection_diagnostics: list[dict[str, object]] = field(default_factory=list)
     connected_review_runs: dict[int, ReviewRunEvidence] = field(default_factory=dict)
@@ -2085,6 +2087,7 @@ def _validate_marker_claims(state: WorkState) -> tuple[list[Marker], list[dict[s
     state.artifact_phase = None
     state.artifact_author = None
     state.selected_bundles = {}
+    state.bound_opens = {}
     state.cold_judgments = {}
     classified = _classify_sources(_state_sources(state))
     state.quotation_claims = [
@@ -5545,7 +5548,14 @@ def _cold_readings(state: WorkState, refused: list[dict[str, object]] | None = N
                          "return": returned, "coverage": metadata["coverage"], "record": metadata,
                          "whole": bool(metadata.get("whole")), "head": metadata.get("head"),
                          "account": account, "flags": cold_reader.reading_flags(metadata, account)})
-    return readings
+    # A first reading owes two accounts, so a round left with one, its other seat failed or still reading, is no
+    # reading yet: the gate orders the first reading again rather than close on one reader.
+    seats: dict[str, int] = {}
+    for reading in readings:
+        # Only the stage seals a reader, and only it launches a pair; a record with none is a round of its own.
+        if reading["record"].get("reader") and cold_reader.mode_of(reading["record"]) == "first":
+            seats[cold_reader.round_of(reading["record"])] = seats.get(cold_reader.round_of(reading["record"]), 0) + 1
+    return [reading for reading in readings if seats.get(cold_reader.round_of(reading["record"]), 2) >= 2]
 
 
 def _damaged_cold_reader_record(store: Path, work: str) -> Path | None:
@@ -5635,31 +5645,33 @@ def _cold_reading_marker_error(state: WorkState, marker: Marker) -> str | None:
             return "cold-reading account differs from every retained cold-reader return"
     if not readings:
         return "no cold-reader return precedes this cold-reading marker"
-    selected = readings[-1]
+    key = (marker.source_order, marker.occurrence_order)
+
+    def staffed(reading: dict) -> bool:
+        run = reading["run"]
+        qualification = run.get("staffing_qualification")
+        reason = qualification.get("same_vendor_reason") if isinstance(qualification, dict) else None
+        return ((run.get("staffing_status"), reason)
+                == (marker.attributes["staffing_status"], marker.attributes.get("same_vendor_reason")))
     if marker.attributes["status"] == "open":
-        # Two readers of a round can return the same account, so an `open` binds a reading no earlier `open` bound.
-        bound = {value[1] for key, value in state.selected_bundles.items()
-                 if key < (marker.source_order, marker.occurrence_order)}
+        # Two readers of a round can return the same account, so an `open` binds a reading no earlier valid `open` bound.
+        bound = {reading_id for earlier, reading_id in state.bound_opens.items() if earlier < key}
         unbound = [reading for reading in readings if reading["id"] not in bound]
         if not unbound:
             return "cold-reading account quotes a cold-reader return an earlier open already posted"
-
-        def fits(reading: dict) -> tuple[bool, bool]:
-            # Where readers returned the same account, the line naming the reader and the staffing tell them apart.
-            run = reading["run"]
-            qualification = run.get("staffing_qualification")
-            reason = qualification.get("same_vendor_reason") if isinstance(qualification, dict) else None
-            return (_reader_label(reading) in marker.body,
-                    (run.get("staffing_status"), reason)
-                    == (marker.attributes["staffing_status"], marker.attributes.get("same_vendor_reason")))
-        selected = max(reversed(unbound), key=fits)
+        # Where readers returned the same account, the line naming the reader and the staffing tell them apart.
+        selected = max(reversed(unbound), key=lambda reading: (_reader_label(reading) in marker.body, staffed(reading)))
         if marker.attributes["head"] != selected["head"]:
             return "cold-reading open head differs from the head its reading read"
         _accepted, errors = cold_reader.acceptances(marker.body, selected["flags"])
         if errors:
             return "cold-reading " + errors[0]
-    state.selected_bundles[(marker.source_order, marker.occurrence_order)] = (
-        selected["completed_at"], selected["id"], selected["request"], selected["run"])
+    else:
+        # A `clean` closes the latest round, whose readers can be staffed differently, so it is checked against the one
+        # whose staffing it names.
+        members = [reading for reading in readings
+                   if cold_reader.round_of(reading["record"]) == cold_reader.round_of(readings[-1]["record"])]
+        selected = max(reversed(members), key=staffed)
     run = selected["run"]
     if run.get("staffing_status") != marker.attributes["staffing_status"]:
         return "cold-reading staffing disagrees with its seat bundle"
@@ -5667,6 +5679,10 @@ def _cold_reading_marker_error(state: WorkState, marker: Marker) -> str | None:
     reason = qualification.get("same_vendor_reason") if isinstance(qualification, dict) else None
     if marker.attributes.get("same_vendor_reason") != reason:
         return "cold-reading same-vendor reason disagrees with its seat bundle"
+    # Recorded only once every check passes, so a set-aside `open` reserves nothing for a corrected one.
+    state.selected_bundles[key] = (selected["completed_at"], selected["id"], selected["request"], selected["run"])
+    if marker.attributes["status"] == "open":
+        state.bound_opens[key] = selected["id"]
     return None
 
 
@@ -6157,7 +6173,9 @@ def reading_rows(readings: list[dict], accepted_by: str) -> list[dict[str, objec
             "accepted": [{"flag": cold_reader.flag_line(flags[position]), "reason": reason}
                          for position, reason in sorted(accepted.items()) if position in stands],
             "accepted_by": accepted_by,
-            "routed": [cold_reader.flag_line(flags[position]) for position in stands if position not in accepted],
+            # Routing is the posted `open`'s act, so a reading nobody posted has routed nothing.
+            "routed": [cold_reader.flag_line(flags[position]) for position in stands
+                       if position not in accepted] if reading["posted"] else [],
             "vendor": attempt.get("vendor"), "model": attempt.get("model"), "effort": attempt.get("effort"),
             "duration_seconds": attempt.get("elapsed_seconds"),
             **_reader_measures(reading, rounds, readings, accepted, placed, attempt, rates, rates_error),
@@ -13296,7 +13314,7 @@ def _owed_unnamed(state: WorkState, payload: dict, head: str, request: dict, *,
                                                         for entry in named)
         elif stage == "cold-reader":
             # Each reader of the latest round posts its own report, so the record names every one of them.
-            reports = _latest_round_reports(state)
+            reports = _latest_round_reports(state, before)
             unnamed = [dispatch for dispatch in reports if not has(stage, dispatch=dispatch)]
             listed += [{"stage": stage, "criterion": None, "row": None, "dispatch": dispatch,
                         "reason": "owed-unnamed"} for dispatch in unnamed]
@@ -13328,13 +13346,15 @@ def _owed_unnamed(state: WorkState, payload: dict, head: str, request: dict, *,
     return listed
 
 
-def _latest_round_reports(state: WorkState) -> list[str]:
-    """The dispatch of each counting reading report of the latest round a builder launched, by launch.
+def _latest_round_reports(state: WorkState, before: str | None = None) -> list[str]:
+    """The dispatch of each counting reading report of the latest round a builder launched, by launch, among the
+    reports posted before the comment `before` where it is given, as a ready record read later was posted.
 
     Design: lib/DESIGN.md#the-cold-reader
     """
     reports = [entry for entry in (builder_checks(state) or {}).get("check_reports", [])
-               if entry.get("counts") and entry.get("stage") == "cold-reader"]
+               if entry.get("counts") and entry.get("stage") == "cold-reader"
+               and (before is None or str(entry.get("comment")).isdigit() and int(entry["comment"]) < int(before))]
     if not reports:
         return []
     placed = {}

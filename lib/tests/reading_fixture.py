@@ -301,7 +301,7 @@ def _print_pick(pick) -> None:
         print(f"  reader {seat}: {reader['vendor']} {reader['model']} at {reader['effort']}, place {reader['place']}"
               + (f"; passed over: {passed}" if passed else ""))
     if len({(reader["vendor"], reader["model"]) for reader in pick.readers}) == 1:
-        print("  only one entry could launch, so it reads twice and the pair is one model")
+        print("  both readers are one model, so the reading says it was one model")
 
 
 def _stand_in_run(reader: dict) -> dict:

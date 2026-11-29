@@ -685,14 +685,18 @@ def test_an_unsupported_builder_bundle_is_unverifiable_rather_than_fatal(change)
 
 def seat_outputs(change, monkeypatch, name="seat-reading"):
     """A new output for each launch, as the store gives one, kept in launch order."""
-    made = []
+    import threading
+    made, lock = [], threading.Lock()
 
     def resolved(output, *_args):
         # The seat launcher resolves the output it was given, which is kept as given.
         if output is not None:
             return Path(output).absolute()
-        made.append(change.store / f"{name}-{len(made) + 1}" / "result.md")
-        return made[-1]
+        # Seats launch on their own threads, so each takes its number under the lock.
+        with lock:
+            path = change.store / f"{name}-{len(made) + 1}" / "result.md"
+            made.append(path)
+        return path
     monkeypatch.setattr(work.records, "resolved_output", resolved)
     return made
 

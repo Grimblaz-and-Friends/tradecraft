@@ -870,3 +870,49 @@ def test_each_flag_the_fixture_writes_carries_the_kind_its_point_takes():
     # behind the code it covers is the in-force gap.
     assert kinds == [("shop/pricing.py", "6", "missing-reason"), ("shop/pricing.py", "11", "missing-reason"),
                      ("design/shop.md", "7", "in-force-missing"), ("shop/pricing.py", "6", "missing-reason")]
+
+
+# What the connected reviewers found in the gate's binding and its round.
+
+@pytest.mark.cold_reading
+def test_an_open_set_aside_for_its_staffing_reserves_nothing_for_its_corrected_repost(change):
+    read_pair(change, clean(), flag_line("a.py"))
+    change.post(f"<!-- tradecraft:cold-reading:v1 head={change.head} status=open staffing_status=qualified -->\n"
+                f"Reader 1: claude claude-opus-5-5 at xhigh\n\n{clean()}\n")
+    opened(change, clean(), 1)
+    opened(change, flag_line("a.py"), 2)
+    fixture, _plan = plan(change)
+    assert len(work._opened_readings(fixture, work._cold_readings(fixture))) == 2
+    assert [claim["reason"] for claim in fixture.invalid_marker_claims if claim["name"] == "cold-reading"] == [
+        "cold-reading staffing disagrees with its seat bundle"]
+
+
+@pytest.mark.cold_reading
+def test_a_clean_is_checked_against_the_reader_of_its_round_whose_staffing_it_names(change, monkeypatch, capsys):
+    Launchers(change, monkeypatch)
+    run_reading(change, capsys)
+    readings = post_opens(change)
+    assert change.decide().reason == "cold-reading-close"
+    # Reader 1, on the builder's vendor, is degraded and reader 2 qualified; either reader's staffing names the round.
+    for reading in readings:
+        run = reading["run"]
+        reason = (run.get("staffing_qualification") or {}).get("same_vendor_reason")
+        change.post(f"<!-- tradecraft:cold-reading:v1 head={change.head} status=clean "
+                    f"staffing_status={run['staffing_status']}" + (f" same_vendor_reason={reason}" if reason else "")
+                    + " -->\nNothing stands.")
+        assert change.decide().stage == "proof"
+
+
+@pytest.mark.cold_reading
+def test_a_first_reading_left_with_one_account_is_no_reading_and_the_first_reading_is_owed_again(
+        change, monkeypatch, capsys):
+    machine_list("claude:claude-opus-5-5:xhigh", "codex:gpt-6.2-sol:xhigh")
+    Launchers(change, monkeypatch, endings={"gpt-6.2-sol": ["unavailable"] * 3, "claude-opus-5-5": ["success",
+                                                                                                    "no-return"]})
+    code, _report = run_reading(change, capsys)
+    assert code == 1
+    fixture = change.state()
+    work.validate_marker_claims(fixture)
+    assert work._cold_readings(fixture) == []
+    decision = change.decide()
+    assert (decision.reason, json.loads(decision.detail)["mode"]) == ("cold-reading-absent", "first")
