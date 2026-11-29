@@ -2,8 +2,9 @@
 
 The wait is a read, never a stage: it is not the builder's parent, takes no lock, writes no file and
 reads only files on this machine, so a holder runs it in its runtime's background, the owner sees it
-there as a running task, and only its end wakes the holder. The "with builder" decision reads the
-same facts through `reading`, so the two never disagree.
+there as a running task, and only its end wakes the holder. A leased builder's wait also ends at each
+check-in its schedule names, so the holder's turn lands while its conversation is still cached. The
+"with builder" decision reads the same facts through `reading`, so the two never disagree.
 Design: lib/DESIGN.md#the-builder-route
 """
 from __future__ import annotations
@@ -17,6 +18,7 @@ import sys
 import time
 
 import launch_tree
+import lease
 import run_lifecycle as lifecycle
 
 # Each step shows soon after the builder takes it; a poll opens, reads and closes each file once, so a launcher
@@ -44,20 +46,31 @@ MAIN_ARGUMENTS = ("file_path", "notebook_path", "pattern", "path", "skill", "com
 HAND_NOT_MEASURED = ("a builder started by hand isn't measured: the owner started that session and sees it "
                      "there, and no launch records its time, limit or steps")
 WAIT_SENTENCE = ("Start this in your runtime's background, so that only its end wakes you; don't read its lines "
-                 "or check on the builder while it runs. The builder's own closing message still comes when it "
-                 "ends on its own, where its handoff named you with --notify; when the wait ends with no message "
-                 "from it, read the decision once and tell the owner what it says; where that decision still reads "
-                 "with-builder, start the wait again once, and no more.")
+                 "or check on the builder while it runs, though you may answer the owner meanwhile. It ends at "
+                 "each check-in the builder's lease schedules, about every fifty minutes, and when the builder "
+                 "ends. At a check-in, run the check-in command its end line names, judge the builder's health "
+                 "from that one reading, renew, hold or end its lease, and start the wait again, every time. At "
+                 "the builder's end, whichever comes first, its closing message (where its handoff named you "
+                 "with --notify) or the wait's end, read the decision once and take the stage it names; the "
+                 "later of the two then needs nothing more. Where the wait exits at once (1: its records can't "
+                 "be read; 2: several builders run, so name one with --instalment) or your runtime stops it, "
+                 "read the decision once instead and start no loop of waits: the lease bounds the builder "
+                 "meanwhile. After a session restart, start it from the command the with-builder decision "
+                 "names. Where your runtime has no background task, don't start it: the lease bounds the builder "
+                 "and one read of the decision answers the owner.")
 
 
-def wait_command(repo: str, issue: int, holder_root, plugin_root, instalment: str | None = None) -> str:
+def wait_command(repo: str, issue: int, holder_root, plugin_root, instalment: str | None = None,
+                 command: str = "wait") -> str:
     """The command a holder starts in its background for this work, written as the handoff writes its commands.
 
     Its quoting is POSIX's, which the Bash and PowerShell a holder's runtime runs on Windows both read the same
-    for a path with no apostrophe in it, and it names `python` as every entrance command does.
+    for a path with no apostrophe in it, and it names `python` as every entrance command does. COMMAND names
+    another of the holder's direct commands for the same work, `check-in` or none for the read-only decision.
     """
-    argv = ["python", "-B", str(plugin_root).rstrip("/\\") + "/lib/work.py", "wait", "--repo", repo,
-            "--issue", str(issue), "--root", str(holder_root), *(["--instalment", instalment] if instalment else [])]
+    argv = ["python", "-B", str(plugin_root).rstrip("/\\") + "/lib/work.py", *([command] if command else []),
+            "--repo", repo, "--issue", str(issue), "--root", str(holder_root),
+            *(["--instalment", instalment] if instalment else [])]
     return " ".join(shlex.quote(part) for part in argv)
 
 
@@ -228,7 +241,14 @@ class Launch:
         return _moment(self.run.get("launched_at")) or _moment((self.request or {}).get("launched_at"))
 
     @property
+    def lease(self) -> dict | None:
+        """The launch's lease, or None for one from before the lease, which keeps its fixed limit."""
+        return lease.of(self.request)
+
+    @property
     def limit(self) -> float | None:
+        if self.lease is not None:
+            return None  # A leased builder has no fixed limit: its lease is renewed while it is healthy.
         # The launch's own limit first: a resume carries the first launch's handoff block, whose limit isn't its own.
         request = self.request or {}
         handoff = request.get("handoff") if isinstance(request.get("handoff"), dict) else {}
@@ -292,10 +312,16 @@ def reading(launch: Launch, now: datetime) -> dict[str, object]:
             and not launch.completed):
         running_step = max(0, int((end - last.at).total_seconds()))
     readable = None if log is None else log.readable
+    leased = launch.lease
+    held = launch.run.get("lease") if isinstance(launch.run.get("lease"), dict) else {}
     return {
         "started_at": started.isoformat() if started else None,
         "running_seconds": max(0, int((end - started).total_seconds())) if started else None,
         "limit_seconds": launch.limit,
+        **({"lease_seconds": leased["seconds"], "renewals": held.get("renewals", 0),
+            "awake_seconds_run": held.get("awake_seconds_run"),
+            # Read from the launcher's last checkpoint; before its first, the whole lease is left.
+            "awake_seconds_left": held.get("awake_seconds_left", leased["seconds"])} if leased else {}),
         "quiet_seconds": max(0, int((end - since).total_seconds())) if since else None,
         # A launch with no log yet has taken no step; only a log in another form has steps that can't be read.
         "steps": 0 if log is None else len(log.steps) if readable is not False else None,
@@ -325,7 +351,13 @@ def _span(seconds) -> str:
 def status_line(work: str, values: dict) -> str:
     running = "running " + (_span(values["running_seconds"]) if values["running_seconds"] is not None else "for an "
                             "unread time")
-    limit = f" of {_span(values['limit_seconds'])}" if values["limit_seconds"] else " of an unread limit"
+    if values.get("lease_seconds"):
+        renewals = values.get("renewals") or 0
+        left = values.get("awake_seconds_left")
+        limit = (f" under a {_span(values['lease_seconds'])} lease, renewed {renewals} time"
+                 + ("" if renewals == 1 else "s") + (f", {_span(left)} awake left" if left is not None else ""))
+    else:
+        limit = f" of {_span(values['limit_seconds'])}" if values["limit_seconds"] else " of an unread limit"
     quiet = f"quiet {_span(values['quiet_seconds'])}" if values["quiet_seconds"] is not None else "quiet unread"
     steps = ("steps unreadable" if values["steps"] is None else
              f"{values['steps']} step" + ("" if values["steps"] == 1 else "s"))
@@ -338,10 +370,16 @@ def status_line(work: str, values: dict) -> str:
 
 
 class Waiter:
-    """The wait's loop over one launch: steps as they come, a status line every ``STATUS_SECONDS``, and one end line."""
+    """The wait's loop over one launch: steps as they come, a status line every ``STATUS_SECONDS``, and one end line.
 
-    def __init__(self, work: str, launch: Launch, *, out, clock, sleep):
+    CHECK_INS is the change's check-in record, whose latest check-in for this launch sets the next one a leased
+    wait ends at; NEXT names the commands its end lines give, as {"check-in": ..., "decision": ...}.
+    """
+
+    def __init__(self, work: str, launch: Launch, *, out, clock, sleep, check_ins=None, next_commands=None):
         self.work, self.launch, self.out, self.clock, self.sleep = work, launch, out, clock, sleep
+        self.check_ins = check_ins
+        self.next = next_commands or {}
         self.failing: dict[str, list] = {}
         self.form_said = False
         self.earlier_steps_shown = False
@@ -385,10 +423,22 @@ class Waiter:
     def _status(self) -> None:
         self.say(status_line(self.work, reading(self.launch, self.clock())))
 
-    def _ended(self, text: str) -> int:
+    def _ended(self, text: str, then: str = "decision") -> int:
         self._steps()
-        self.say(f"{text}; {status_line(self.work, reading(self.launch, self.clock()))}")
+        command = self.next.get(then)
+        follow = ((f"; run {command}" if then == "check-in" else f"; read the decision once: {command}")
+                  if command else "")
+        self.say(f"{text}; {status_line(self.work, reading(self.launch, self.clock()))}{follow}")
         return 0
+
+    def check_in_due(self) -> datetime | None:
+        """The next scheduled check-in of a leased launch, from its builder's start and its latest check-in."""
+        lease_value, start = self.launch.lease, self.launch.builder_started
+        if lease_value is None or start is None:
+            return None
+        latest = (lease.latest_check_in(self.check_ins, self.launch.pointer.get("dispatch_id"))
+                  if self.check_ins is not None else None)
+        return lease.next_check_in(start, lease_value["check_in_seconds"], latest)
 
     def run(self) -> int:
         launch = self.launch
@@ -429,6 +479,12 @@ class Waiter:
                 return self._ended(f"the builder's limit has passed: {_span(launch.limit)} and the "
                                    f"{lifecycle.cleanup_reserve(launch.limit):g}-second reserve since it started; "
                                    "the wait ends without stopping it")
+            due = self.check_in_due()
+            if due is not None and now >= due:
+                return self._ended(f"a check-in is due: its schedule named {due.astimezone().strftime('%H:%M:%S')}; "
+                                   "the wait ends and the builder runs on", "check-in")
+            if due is not None:
+                bound = due if bound is None else min(bound, due)
             self._steps()
             if self.clock() >= next_status:
                 self._status()
@@ -474,11 +530,14 @@ def _last_ended(store: Path, work: str, instalment: str | None = None) -> str | 
             f"{run.get('lifecycle') or 'completed'}, {run.get('outcome') or 'no outcome recorded'}{cause}")
 
 
-def wait(store, repo: str, issue: int, *, instalment: str | None = None, out=None, clock=None, sleep=None) -> int:
-    """Watch this work's launched builder until it ends or its limit passes; one line and exit 0 when none runs.
+def wait(store, repo: str, issue: int, *, instalment: str | None = None, out=None, clock=None, sleep=None,
+         holder_root=None, plugin_root=None, check_ins=None) -> int:
+    """Watch this work's launched builder until it ends, a leased one's check-in falls due, or a pre-lease one's
+    limit passes; one line and exit 0 when none runs.
 
     Exits nonzero only when the record store can't be opened, or several launched builders of this work
-    run and no instalment names one.
+    run and no instalment names one. HOLDER_ROOT and PLUGIN_ROOT compose the commands its end lines name, and
+    CHECK_INS is the change's check-in record, its own by default.
     """
     out = out or sys.stdout
     clock = clock or (lambda: datetime.now(timezone.utc))
@@ -512,7 +571,15 @@ def wait(store, repo: str, issue: int, *, instalment: str | None = None, out=Non
             + ", ".join(pointer["dispatch_id"] for pointer in launched) + "); name one with --instalment")
         return 2
     if launched:
-        return Waiter(work, Launch(launched[0]), out=out, clock=clock, sleep=sleep).run()
+        named = {}
+        if holder_root is not None:
+            plugin = plugin_root or Path(__file__).resolve().parent.parent
+            chosen = launch_instalment(launched[0])
+            named = {"check-in": wait_command(repo, issue, holder_root, plugin, chosen, "check-in"),
+                     "decision": wait_command(repo, issue, holder_root, plugin, chosen, "")}
+        return Waiter(work, Launch(launched[0]), out=out, clock=clock, sleep=sleep,
+                      check_ins=check_ins if check_ins is not None else lease.check_in_record(repo, issue),
+                      next_commands=named).run()
     if hand:
         say(f"the builder of {work} was started by hand and isn't watched: the owner started that session and "
             "sees it there")

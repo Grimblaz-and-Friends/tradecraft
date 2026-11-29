@@ -42,6 +42,7 @@ import github_allowance
 import launch_tree
 import launch_bound
 import launch_settings
+import lease
 import preflight
 import run_lifecycle as lifecycle
 from codex_pytest import implementer_pytest_overrides
@@ -673,6 +674,18 @@ def _spawned_nothing(attempt, deadline, args) -> None:
 
 
 def run_implementer(args: argparse.Namespace) -> int:
+    leased = getattr(args, "lease_seconds", None)
+    if leased is not None:
+        # A fixed figure on a leased launch would bring back the stop the lease removes. Design:
+        # lib/DESIGN.md#the-builder-route
+        if args.stage != STRETCH:
+            raise ImplementerError("--lease-seconds is for a stretch launch")
+        if args.timeout_seconds is not None or getattr(args, "limit_declared", False):
+            raise ImplementerError("a leased stretch takes no --timeout-seconds: its lease bounds it")
+        if not math.isfinite(leased) or leased <= 0:
+            raise ImplementerError("--lease-seconds must be finite and positive")
+        # The lease's length is the allocation the builder's notice and command ceiling name.
+        args.timeout_seconds = leased
     if args.timeout_seconds is None:
         args.timeout_seconds = (lifecycle.DEFAULT_BUILD_TIMEOUT_SECONDS if args.stage in ("build", STRETCH)
                                 else lifecycle.DEFAULT_STAGE_TIMEOUT_SECONDS)
@@ -815,6 +828,10 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
     if "handoff" in metadata and (args.stage != STRETCH or not isinstance(metadata["handoff"], dict)):
         # The entrance's handoff record names what a stretch carried; no other stage carries one.
         raise ImplementerError("a handoff record is only valid for a stretch launch")
+    recorded_lease = lease.of(metadata)
+    if (recorded_lease or {}).get("seconds") != getattr(args, "lease_seconds", None):
+        # The lease the wait and the holder read is the record's, so the launcher enforces that one alone.
+        raise ImplementerError("a stretch's --lease-seconds must be the lease its handoff record carries")
     copy = metadata.get("artifact_copy")
     if args.stage == "artifact" and copy is None:
         raise ImplementerError("artifact requires entrance-owned copy lifecycle; use work.py run artifact")
@@ -1081,7 +1098,7 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
             github_bound = intent.get("github_write_bound") if command is not None and not preparation_error else None
             if args.vendor == "claude" and command is not None and not preparation_error:
                 # The notice is part of the effective input; its digest covers it.
-                notice = claude_launch_notice(allocation)
+                notice = claude_launch_notice(allocation, leased=getattr(args, "lease_seconds", None) is not None)
                 effective_prompt = effective_prompt + b"\n\n" + notice
                 composition["effective_input_sha256"] = hashlib.sha256(effective_prompt).hexdigest()
                 child_env = claude_launch_env(child_env, allocation)
@@ -1303,9 +1320,18 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                                 allowed=[v["id"] for v in intent["allowed_plugins"]]):
                             growing.identity_changed = True
                 growing.output(name, chunk)
+            # One follower for the launch, so a later attempt runs under the lease the first began.
+            follower = getattr(args, "lease_follower", None) or (
+                lease.Follower(lease.path_for(request_path), args.lease_seconds, deadline,
+                               **getattr(args, "lease_clocks", None) or {})
+                if getattr(args, "lease_seconds", None) is not None else None)
+            args.lease_follower = follower
+
             def checkpoint():
                 if native:
                     native.refresh()
+                if follower is not None and follower.started is not None:
+                    record["lease"] = follower.record()
                 growing.tick()
             # Bound before the turn, so the record's last steps can read it whether or not it ran.
             result = None
@@ -1325,6 +1351,9 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                     lifecycle.write_launch_notice(getattr(args, "launch_notice", None), deadline)
                     allocation = min(allocation, deadline.remaining())
                     attempt["allocation_seconds"] = allocation
+                    if follower is not None:
+                        # The lease counts from the builder's start; its follower moves the stop from there.
+                        follower.begin()
                     attempt["pre_spawn_seconds"], attempt["pre_spawn_parts"] = scope.since(mark)
                     args.preparation_timer.close()
                     process_started = True
@@ -1332,12 +1361,15 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                                          env=child_env,
                                          on_output=capture, on_tick=checkpoint,
                                          on_launch=growing.launched,
-                                         cleanup_deadline=deadline.cleanup_end)
+                                         cleanup_deadline=deadline.cleanup_end,
+                                         on_window=follower.tick if follower is not None else None)
                 except subprocess.TimeoutExpired as exc:
                     if hasattr(exc, "cleanup_proven"):
                         record["cleanup_proven"] = exc.cleanup_proven
                     ceiling = True
-                    record["interruption_cause"] = "ceiling"
+                    record["interruption_cause"] = "ceiling" if follower is None else follower.cause
+                    if follower is not None and follower.ended is not None:
+                        record["lease_ended_reason"] = follower.ended
                     result = subprocess.CompletedProcess(command, -1, exc.stdout or b"", exc.stderr or b"")
                     reason = ""
                     attempt["launched"] = getattr(exc, "launched", True)
@@ -1379,7 +1411,14 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                             line=environment_line + 1,
                             allowed=[v["id"] for v in intent["allowed_plugins"]])
                 elapsed = time.monotonic() - started
-                if ceiling:
+                if follower is not None and follower.started is not None:
+                    record["lease"] = follower.record()
+                if ceiling and follower is not None:
+                    reason = (f"{args.vendor} stopped: its holder ended its lease: {follower.ended}"
+                              if follower.ended is not None else
+                              f"{args.vendor} stopped: its {args.lease_seconds:g}-second lease lapsed after "
+                              f"{follower.renewals} renewal(s); measured elapsed {elapsed:.2f}s")
+                elif ceiling:
                     reason = lifecycle.ceiling_reason(args.vendor, caller_limit=args.timeout_seconds,
                                                        allocation=allocation, elapsed=elapsed)
                 attempt["exit_code"] = result.returncode
@@ -1674,6 +1713,9 @@ def parser() -> argparse.ArgumentParser:
                           "other stages to 3600")
     # The entrance passes every limit, so it says which one its holder declared.
     cli.add_argument("--limit-declared", action="store_true", help=argparse.SUPPRESS)
+    cli.add_argument("--lease-seconds", type=float,
+                     help="a stretch only: the builder runs under a lease of this many awake seconds, which its "
+                          "holder renews through the bundle's lease file, in place of a fixed limit")
     cli.add_argument("--preflight-cap-seconds", type=float,
                      help="a cap larger than 900 seconds on the work before the recipient starts")
     cli.add_argument("--preflight-cap-reason", help="why this run declares a larger preflight cap")

@@ -92,7 +92,14 @@ def claude_launch_env(base, allocation_seconds):
     return env
 
 
-def claude_launch_notice(allocation_seconds):
+# A leased builder's notice says what its time is: a lease its holder renews, not a limit it runs out.
+# Design: lib/DESIGN.md#the-builder-route
+LEASE_NOTICE = ("You run under a lease of {seconds} seconds that your holder renews while you are healthy: you "
+                "are not stopped for time while you are making progress, and one command may still run no "
+                "longer than the lease.\n")
+
+
+def claude_launch_notice(allocation_seconds, *, leased=False):
     ceiling = claude_command_ceiling_ms(allocation_seconds)
     seconds = f"{ceiling / 1000:.3f}".rstrip("0").rstrip(".")
     return (
@@ -101,6 +108,7 @@ def claude_launch_notice(allocation_seconds):
         "give your final reply fails this turn. One command may run up to "
         f"{seconds} seconds ({ceiling} ms), the time this launch gives you: when a command needs "
         f"longer than the 2-minute default, pass a Bash timeout of up to {ceiling}.\n"
+        + (LEASE_NOTICE.format(seconds=seconds) if leased else "")
     ).encode("utf-8")
 
 
