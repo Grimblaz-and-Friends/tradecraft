@@ -6106,7 +6106,24 @@ def _cold_reading_measures(state: WorkState) -> dict[str, object]:
     except WorkError as exc:
         return {"status": "unverifiable", "detail": str(exc), "readings": []}
     opened = _opened_readings(state, readings)
-    rows, cache = [], {}
+    cache = {}
+    for reading in readings:
+        marker = opened.get(reading["id"])
+        reading["accepted"] = {} if marker is None else cold_reader.acceptances(marker.body, reading["flags"])[0]
+        reading["posted"] = marker is not None
+        # A flag outside the change needs nothing, so the report lists it apart and never among the accepted.
+        reading["placed"] = cold_reader.placement(reading, None if state.holder_root is None and reading["record"].get(
+            "schema_version") not in cold_reader.SEALED_VERSIONS else cold_reader.record_lines(
+                state.holder_root, reading, cache))
+    return {"status": "read", "readings": reading_rows(readings, accepted_by)}
+
+
+def reading_rows(readings: list[dict], accepted_by: str) -> list[dict[str, object]]:
+    """The release report's row for each reading, from its record, account, acceptances, placement and run.
+
+    Each reading carries `accepted`, `posted` and `placed` beside what `_cold_readings` gives it, so a fixture
+    can print the rows the release report would. Design: lib/DESIGN.md#the-cold-reader
+    """
     rounds: dict[str, list[dict]] = {}
     for reading in readings:
         rounds.setdefault(cold_reader.round_of(reading["record"]), []).append(reading)
@@ -6116,25 +6133,20 @@ def _cold_reading_measures(state: WorkState) -> dict[str, object]:
         rates, rates_error = None, str(exc)
     else:
         rates_error = None
+    rows = []
     for reading in readings:
-        flags = reading["flags"]
-        marker = opened.get(reading["id"])
-        accepted = {} if marker is None else cold_reader.acceptances(marker.body, flags)[0]
-        attempt = next((item for item in reversed(reading["run"].get("attempts") or [])
+        flags, accepted, placed = reading["flags"], reading["accepted"], reading["placed"]
+        attempt = next((item for item in reversed((reading.get("run") or {}).get("attempts") or [])
                         if isinstance(item, dict) and item.get("outcome") in SUCCESSFUL_BUNDLE_OUTCOMES), {})
         record = reading["record"]
-        # A flag outside the change needs nothing, so the report lists it apart and never among the accepted.
-        placed = cold_reader.placement(reading, None if state.holder_root is None and record.get(
-            "schema_version") not in cold_reader.SEALED_VERSIONS else cold_reader.record_lines(
-                state.holder_root, reading, cache))
         stands = [position for position, entry in enumerate(placed) if entry["stands"]]
         earlier = {flag["id"]: flag for flag in record.get("earlier_flags") or []}
         rows.append({
-            "bundle": reading["id"], "head": reading["head"], "whole": reading["whole"],
+            "bundle": reading["id"], "head": reading["head"], "whole": bool(reading["record"].get("whole")),
             # A version 1 reading may have reread only some files, so the owner is told it is one rather than a first.
             "mode": (cold_reader.mode_of(record) if record.get("schema_version") in cold_reader.SEALED_VERSIONS
                      else "version-1"),
-            "posted": marker is not None, "can_tell": reading["account"]["can_tell"],
+            "posted": reading["posted"], "can_tell": reading["account"]["can_tell"],
             "checked": [{"flag": cold_reader.earlier_line(earlier[flag_id]), "verdict": value["verdict"],
                          "why": value["why"]}
                         for flag_id, value in sorted(reading["account"].get("verdicts", {}).items(),
@@ -6150,7 +6162,7 @@ def _cold_reading_measures(state: WorkState) -> dict[str, object]:
             "duration_seconds": attempt.get("elapsed_seconds"),
             **_reader_measures(reading, rounds, readings, accepted, placed, attempt, rates, rates_error),
         })
-    return {"status": "read", "readings": rows}
+    return rows
 
 
 def _reader_measures(reading: dict, rounds: dict, readings: list[dict], accepted: dict, placed: list[dict],

@@ -510,7 +510,7 @@ def printed(result):
 
 
 def test_the_driver_names_its_situations():
-    assert driver("--list").stdout.split() == ["first", "reread", "shared-document"]
+    assert driver("--list").stdout.split() == ["first", "reread", "shared-document", "pair"]
 
 
 @pytest.mark.parametrize("situation", ["first", "reread", "shared-document"])

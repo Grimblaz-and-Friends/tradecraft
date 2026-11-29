@@ -797,3 +797,76 @@ def test_the_reviewers_read_report_dates_the_first_reading_by_its_rounds_earlies
     earliest = min(reading["request"]["launched_at"] for reading in readings)
     report = work._reviewers_read_report(fixture, None)
     assert report["first_reading"]["launched_at"] == earliest
+
+
+# The use session's driver: the pair, what the gate and the release report make of it, and the pick.
+
+from test_cold_reader_rereads import driver, printed, tree_status  # noqa: E402
+
+DRIVER = Path(__file__).resolve().parent / "reading_fixture.py"
+
+
+def first_reader_account():
+    return (f"## Sections\nshop/pricing.py:1-11 {EM} prices a basket.\n\n## Flags\n"
+            f"shop/pricing.py:6 {EM} missing-reason {EM} the discount rate has no reason\n"
+            f"shop/inventory.py:10 {EM} what-comment {EM} the comment restates the line\n\n"
+            f"## Why this change was made\nCan tell: yes\nThe docstrings say why.\n\n"
+            f"## Worth a look\nshop/pricing.py:6 {EM} a rate.\n")
+
+
+def test_the_pair_situation_picks_two_readers_with_codex_held_and_prints_both_trees(tmp_path):
+    before = tree_status()
+    result = driver("pair", cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    out = result.stdout
+    assert "reader 1: claude claude-opus-5-5 at xhigh, place 1" in out
+    assert "reader 2: claude claude-fable-5-2 at high, place 3; passed over: 2. codex:gpt-6.2-sol:xhigh" in out
+    tree, written = printed(result)
+    found = dict(line.split(": ", 1) for line in out.splitlines() if ": " in line)
+    second = Path(found["second reading tree"])
+    assert tree.is_dir() and second.is_dir() and tree != second and written.is_file()
+    assert not tree.is_relative_to(DRIVER.parents[2]) and tree_status() == before
+
+
+def test_judge_and_report_pair_print_the_gates_reading_and_each_readers_row(tmp_path):
+    assert driver("pair", cwd=tmp_path).returncode == 0
+    account = tmp_path / "pair-account.md"
+    account.write_text(first_reader_account(), encoding="utf-8")
+    judged = driver("judge", "pair", account, cwd=tmp_path)
+    assert judged.returncode == 0, judged.stderr
+    for part in ("form check: passes", "reader 1: claude claude-opus-5-5 at xhigh",
+                 "reader 2: claude claude-fable-5-2 at high (stand-in account)",
+                 "shared with the other reader: 1 of 2 raised", "(old-line)", "a fix-check by one reader"):
+        assert part in judged.stdout, judged.stdout
+    reported = driver("report", "pair", account, cwd=tmp_path)
+    assert reported.returncode == 0, reported.stderr
+    rows = [json.loads(block) for block in ("{" + part for part in reported.stdout.split("\n{")[1:])]
+    assert [(row["seat"], row["raised"], row["shared"], row["one_model"]) for row in rows] == [
+        (1, 2, 1, False), (2, 1, 1, False)]
+    assert all(row["cost"]["status"] == "known" for row in rows)
+
+
+def test_pick_reads_the_list_in_the_home_it_is_given_and_names_a_broken_line(tmp_path):
+    home = tmp_path / "home"
+    (home / ".tradecraft").mkdir(parents=True)
+    listed = home / ".tradecraft" / "reader-list"
+    listed.write_text("codex:gpt-6.2-sol:xhigh\nclaude:claude-opus-5-5:xhigh\n", encoding="utf-8")
+    picked = driver("pick", "--home", home, cwd=tmp_path)
+    assert picked.returncode == 0 and "reader 1: codex gpt-6.2-sol at xhigh, place 1" in picked.stdout
+    listed.write_text("codex:gpt-6.2-sol:xhigh\nclaude:claude-opus-5-5\n", encoding="utf-8")
+    broken = driver("pick", "--home", home, cwd=tmp_path)
+    assert broken.returncode == 1 and "reader-list:2" in broken.stdout and "no reading would launch" in broken.stdout
+    empty = driver("pick", "--home", tmp_path / "nowhere", cwd=tmp_path)
+    assert empty.returncode == 0 and "the shipped list applies" in empty.stdout
+
+
+def test_each_flag_the_fixture_writes_carries_the_kind_its_point_takes():
+    sys.path.insert(0, str(DRIVER.parent))
+    import reading_fixture
+    kinds = [(flag["path"], flag["lines"], flag["kind"])
+             for account in (reading_fixture.REREAD_FIRST, reading_fixture.SHARED_FIRST, reading_fixture.PAIR_SECOND)
+             for flag in cold_reader.parse_account(account, "first")["flags"]]
+    # A constant with no reason and a rounding with none both lack a reason; a section linking no decision in force
+    # behind the code it covers is the in-force gap.
+    assert kinds == [("shop/pricing.py", "6", "missing-reason"), ("shop/pricing.py", "11", "missing-reason"),
+                     ("design/shop.md", "7", "in-force-missing"), ("shop/pricing.py", "6", "missing-reason")]

@@ -9,14 +9,22 @@ instructions. It prints the reading tree's folder and the file holding those ins
 - `reread`: the same change after a recorded first reading with two standing flags, and one later commit.
 - `shared-document`: several changed files pointing into one document, a recorded first reading, and a
   later commit that edits only that document.
+- `pair`: the `first` change read by two readers, picked from the reader list as the stage picks them, on a
+  machine whose Codex is held. It prints the pick, and each reader's tree and instructions; the second
+  reader's account is a stand-in, so only the first is the reading to make.
 
 `judge SITUATION ACCOUNT_FILE` reads an account written for that situation's reading and prints what the
 entrance makes of it: the form check's result, each earlier flag's verdict, each flag that stands, each flag
-outside the change with its reason, and what the gate orders next.
+outside the change with its reason, and what the gate orders next. For `pair` it also prints each reader's
+flags, how many each shares with the other and each one's `Can tell`. `report pair ACCOUNT_FILE` prints the
+release report's row for each reader. `pick --home DIR` prints the readers the list in DIR's
+`.tradecraft/reader-list` gives, or why the file is refused.
 
 Each situation lives in its own folder under the system's temporary folder, rebuilt on every run, so
 nothing is written in the tree this runs from. No real home or store is read, no socket connects and no
 `gh` runs: the process isolates itself as the route fixture does before any practice module loads.
+
+Design: lib/DESIGN.md#the-cold-reader
 """
 from __future__ import annotations
 
@@ -31,7 +39,7 @@ import sys
 import tempfile
 
 LIB = Path(__file__).resolve().parents[1]
-SITUATIONS = ("first", "reread", "shared-document")
+SITUATIONS = ("first", "reread", "shared-document", "pair")
 ROOT_NAME = "tradecraft-reading-fixture"
 WORK = "o/shop#7"
 BRANCH = "change/shop-pricing"
@@ -101,7 +109,7 @@ shop/pricing.py:1-11 {DASH} prices a basket in whole cents after the loyalty dis
 shop/inventory.py:18-23 {DASH} reserves stock for an order; its docstring says why.
 
 ## Flags
-shop/pricing.py:6 {DASH} changeable-number {DASH} the 0.17 discount carries no reason a reader can find
+shop/pricing.py:6 {DASH} missing-reason {DASH} the 0.17 discount carries no reason a reader can find
 shop/pricing.py:11 {DASH} missing-reason {DASH} nothing says why the total is rounded down rather than to the nearest cent
 
 ## Why this change was made
@@ -136,6 +144,24 @@ The pointed section says why.
 ## Worth a look
 design/shop.md:7 {DASH} a reason given in one sentence.
 """
+
+# The second reader's account in `pair`, so a use session makes only the first reader's reading.
+PAIR_SECOND = f"""## Sections
+shop/pricing.py:1-11 {DASH} prices a basket in whole cents; its pointer names design/shop.md#pricing.
+shop/inventory.py:18-23 {DASH} reserves stock for an order; its docstring says why.
+
+## Flags
+shop/pricing.py:6 {DASH} missing-reason {DASH} the 0.17 discount gives no reason for its rate
+
+## Why this change was made
+Can tell: yes
+The pointed section and the reserve docstring say why.
+
+## Worth a look
+shop/pricing.py:6 {DASH} a rate with no reason.
+"""
+# Stand-in usage for each reader's run, so the release report's rows show a priced cost.
+STAND_IN_TOKENS = 400_000
 
 
 # A caller's repository-location variables would point Git back at the caller's repository despite `-C`.
@@ -224,7 +250,8 @@ class Situation:
         present = self.cold_reader.current(self.root, self.base, self.head())
         return self.cold_reader.assess(readings, present, self.root)
 
-    def read(self, name: str, account: str | None = None) -> Path:
+    def read(self, name: str, account: str | None = None, *, reader: dict | None = None,
+             round_id: str | None = None, seat: int = 1) -> Path:
         """Build the reading the gate orders now, as the stage builds it, and write its instructions."""
         order = self.assessment(self.records())["order"]
         if order is None:
@@ -233,7 +260,7 @@ class Situation:
         record = self.cold_reader.build_tree(
             source=self.root, output=tree, work=WORK, producer_version="fixture", base_tip=self.base,
             head=self.head(), covered=order["covered"], branch=BRANCH, numbers=[7], records_home=self.home,
-            order=order)
+            order=order, reader=reader, round_id=round_id, seat=seat)
         metadata = self.cold_reader.load_metadata(record)
         standard = (LIB.parent / "skills" / "authoring" / "references" / "code-reasons.md").read_text("utf-8")
         diff = (record.with_suffix(".diff").read_text("utf-8", errors="replace")
@@ -246,6 +273,71 @@ class Situation:
                               "account": account})
         self.save()
         return instructions
+
+
+def _pick(home: Path):
+    """The readers the list in `home` gives a first reading, passing over a held vendor as the stage does.
+
+    A fixture launches nothing, so only the machine's holds pass an entry over here; the stage also passes over a
+    vendor with no launcher.
+    """
+    from datetime import datetime, timezone
+    import dispatch_seat
+    import reader_list
+    entries, source = reader_list.read_list(home / ".tradecraft" / "reader-list")
+    holds = dispatch_seat.read_holds(home / ".tradecraft" / "vendor-holds")
+    now = datetime.now(timezone.utc)
+
+    def unavailable(entry):
+        reset = holds.get(entry.vendor)
+        return f"owner hold until {reset.isoformat()}" if reset is not None and reset > now else None
+    return reader_list.pick(entries, source, 2, unavailable)
+
+
+def _print_pick(pick) -> None:
+    print(f"readers picked from the {pick.source}:")
+    for seat, reader in enumerate(pick.readers, 1):
+        passed = "; ".join(f"{item['place']}. {item['entry']}: {item['reason']}" for item in reader["passed_over"])
+        print(f"  reader {seat}: {reader['vendor']} {reader['model']} at {reader['effort']}, place {reader['place']}"
+              + (f"; passed over: {passed}" if passed else ""))
+    if len({(reader["vendor"], reader["model"]) for reader in pick.readers}) == 1:
+        print("  only one entry could launch, so it reads twice and the pair is one model")
+
+
+def _stand_in_run(reader: dict) -> dict:
+    """A run whose usage prices the stand-in reading, as a seat's bundle records its own."""
+    model = reader["model"]
+    tokens = ({"input": STAND_IN_TOKENS, "cached_input": 0, "output": STAND_IN_TOKENS} if reader["vendor"] == "codex"
+              else {"models": {model: {"input": STAND_IN_TOKENS, "output": STAND_IN_TOKENS, "cache_creation": 0,
+                                       "cache_read": 0}}})
+    usage = {"change": {"repository": WORK.split("#")[0], "issue": 7, "unknown_reason": None},
+             "dispatch": {"id": "stand-in", "requested_vendor": reader["vendor"], "actual_vendor": reader["vendor"],
+                          "stage": "cold-reader", "continuity": "fresh", "launched_at": "2026-11-29T12:00:00Z",
+                          "completed_at": "2026-11-29T12:10:00Z", "staffing_status": "qualified"},
+             "model": {"requested": model, "reported": [model], "reported_unknown_reason": None},
+             "tokens": tokens, "tokens_unknown_reason": None, "additional_native_classes": {},
+             "scope": "invocation", "source_field": "stand-in", "raw_source": "stand-in",
+             "runtime_version": "stand-in", "runtime_version_unknown_reason": None}
+    return {"attempts": [{"vendor": reader["vendor"], "model": model, "effort": reader["effort"],
+                          "outcome": "success", "elapsed_seconds": None, "usage": usage}]}
+
+
+def build_pair(place: "Situation") -> int:
+    import uuid
+    holds = Path.home() / ".tradecraft" / "vendor-holds"
+    holds.write_text("codex 2999-01-01T00:00:00Z\n", encoding="utf-8", newline="\n")
+    pick = _pick(Path.home())
+    _print_pick(pick)
+    round_id = uuid.uuid4().hex
+    for seat, reader in enumerate(pick.readers, 1):
+        name = f"reading-1-reader-{seat}"
+        instructions = place.read(name, None if seat == 1 else PAIR_SECOND, reader=reader, round_id=round_id,
+                                  seat=seat)
+        prefix = "" if seat == 1 else "second "
+        print(f"{prefix}reading tree: {place.trees / name}")
+        print(f"{prefix}instructions: {instructions}")
+    print("the second reader's account is a stand-in; make only the first reader's reading")
+    return 0
 
 
 def build(situation: str) -> int:
@@ -273,10 +365,103 @@ def build(situation: str) -> int:
         if situation == "reread":
             place.read("reading-1", REREAD_FIRST)
             _commit(place.root, {"shop/pricing.py": PRICING_LATER}, "repair")
+        if situation == "pair":
+            return build_pair(place)
     name = f"reading-{len(place.readings) + 1}"
     instructions = place.read(name)
     print(f"reading tree: {place.trees / name}")
     print(f"instructions: {instructions}")
+    return 0
+
+
+def _pair_readings(place: "Situation", text: str) -> list[dict] | None:
+    """The pair's two readings as the gate holds them, the first with the account given, or None when it fails."""
+    cold_reader = place.cold_reader
+    readings = []
+    for index, (entry, account_text) in enumerate(zip(place.readings, (text, PAIR_SECOND))):
+        record = cold_reader.load_metadata(cold_reader.reading_record(Path(entry["tree"]), place.home))
+        if index == 0:
+            errors = cold_reader.account_errors(record, text)
+            print(f"situation: pair; reading: {entry['name']} ({cold_reader.mode_of(record)})")
+            if errors:
+                print("form check: refused, so this is not a reading and its seat would be replaced")
+                for error in errors:
+                    print(f"  - {error}")
+                return None
+            print("form check: passes")
+        account = cold_reader.parse_account(account_text, cold_reader.mode_of(record))
+        reading = {"id": entry["name"], "record": record, "coverage": record["coverage"], "head": record["head"],
+                   "account": account, "accepted": {}, "posted": False, "run": _stand_in_run(record["reader"]),
+                   "flags": cold_reader.reading_flags(record, account)}
+        reading["placed"] = cold_reader.placement(reading, cold_reader.record_lines(place.root, reading, {}))
+        readings.append(reading)
+    return readings
+
+
+def judge_pair(place: "Situation", text: str) -> int:
+    import work
+    cold_reader = place.cold_reader
+    readings = _pair_readings(place, text)
+    if readings is None:
+        return 1
+    rows = work.reading_rows(readings, "holder")
+    for seat, (reading, row) in enumerate(zip(readings, rows), 1):
+        reader = reading["record"]["reader"]
+        print(f"reader {seat}: {reader['vendor']} {reader['model']} at {reader['effort']}"
+              + (" (stand-in account)" if seat == 2 else ""))
+        print("  flags that stand:" + ("" if row["flags"] else " none"))
+        for line in row["flags"]:
+            print(f"    - {line}")
+        print("  flags outside the change, needing nothing:" + ("" if row["outside"] else " none"))
+        for item in row["outside"]:
+            print(f"    - {item['flag']}  ({item['reason']})")
+        print(f"  shared with the other reader: {row['shared']} of {row['raised']} raised")
+        print(f"  Can tell: {'yes' if row['can_tell'] else 'no'}")
+    assessment = place.assessment(readings)
+    order = assessment["order"]
+    if order is None:
+        print("next: post each reader's `open`; nothing stands, so the gate then asks for `clean`")
+        return 0
+    why = "a `Can tell: no` from either reader stands, so the decision record the change owes is routed, and " if (
+        assessment["standing_no"]) else ""
+    print(f"next: post one `open` per reader; {why}each standing flag of either reader is fixed or accepted "
+          f"under its own reader's `open`. Were none accepted and nothing fixed, the gate would order a "
+          f"{order['mode']} by one reader, judging these flags:")
+    for flag in order.get("earlier_flags") or []:
+        print(f"  - {flag['id']}. {cold_reader.flag_line(flag)}")
+    return 0
+
+
+def report_pair(account_file: Path) -> int:
+    folder = _folder("pair")
+    if not (folder / "situation.json").is_file():
+        print("reading_fixture: run `pair` first; it builds the readings this reports", file=sys.stderr)
+        return 2
+    text = account_file.read_text(encoding="utf-8")
+    _isolate(Path(tempfile.mkdtemp(prefix="report-", dir=folder)))
+    import work
+    place = Situation(folder)
+    place.load()
+    readings = _pair_readings(place, text)
+    if readings is None:
+        return 1
+    print("the release report's row for each reader (the costs price stand-in usage):")
+    for row in work.reading_rows(readings, "holder"):
+        print(json.dumps(row, indent=2, sort_keys=True))
+    return 0
+
+
+def pick(home: Path) -> int:
+    _isolate(Path(tempfile.mkdtemp(prefix="pick-")))
+    import reader_list
+    listed = home / ".tradecraft" / "reader-list"
+    print(f"reader list: {listed}" + ("" if listed.exists() else " (no file, so the shipped list applies)"))
+    try:
+        chosen = _pick(home)
+    except reader_list.ReaderListError as exc:
+        print(f"refused: {exc}; no reading would launch")
+        return 1
+    _print_pick(chosen)
     return 0
 
 
@@ -290,6 +475,8 @@ def judge(situation: str, account_file: Path) -> int:
     _isolate(scratch)
     place = Situation(folder)
     place.load()
+    if situation == "pair":
+        return judge_pair(place, text)
     cold_reader = place.cold_reader
     latest = place.readings[-1]
     record = cold_reader.load_metadata(cold_reader.reading_record(Path(latest["tree"]), place.home))
@@ -344,7 +531,9 @@ def main(argv: list[str] | None = None) -> int:
     utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument("--list", action="store_true", help="name the situations")
-    parser.add_argument("words", nargs="*", help="SITUATION, or judge SITUATION ACCOUNT_FILE")
+    parser.add_argument("words", nargs="*",
+                        help="SITUATION, judge SITUATION ACCOUNT_FILE, report pair ACCOUNT_FILE, or pick")
+    parser.add_argument("--home", type=Path, help="with pick: the folder whose .tradecraft/reader-list is read")
     arguments = parser.parse_args(argv)
     if arguments.list:
         print("\n".join(SITUATIONS))
@@ -354,7 +543,12 @@ def main(argv: list[str] | None = None) -> int:
         return build(words[0])
     if len(words) == 3 and words[0] == "judge" and words[1] in SITUATIONS:
         return judge(words[1], Path(words[2]))
-    parser.error("give --list, a situation, or judge SITUATION ACCOUNT_FILE")
+    if len(words) == 3 and words[:2] == ["report", "pair"]:
+        return report_pair(Path(words[2]))
+    if words == ["pick"] and arguments.home is not None:
+        return pick(arguments.home.resolve())
+    parser.error("give --list, a situation, judge SITUATION ACCOUNT_FILE, report pair ACCOUNT_FILE, "
+                 "or pick --home DIR")
     return 2
 
 
