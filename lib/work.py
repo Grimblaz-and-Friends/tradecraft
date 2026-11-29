@@ -6065,14 +6065,14 @@ def _cold_reading_measures(state: WorkState) -> dict[str, object]:
         record = reading["record"]
         # A flag outside the change needs nothing, so the report lists it apart and never among the accepted.
         placed = cold_reader.placement(reading, None if state.holder_root is None and record.get(
-            "schema_version") != cold_reader.SCHEMA_VERSION else cold_reader.record_lines(
+            "schema_version") not in cold_reader.SEALED_VERSIONS else cold_reader.record_lines(
                 state.holder_root, reading, cache))
         stands = [position for position, entry in enumerate(placed) if entry["stands"]]
         earlier = {flag["id"]: flag for flag in record.get("earlier_flags") or []}
         rows.append({
             "bundle": reading["id"], "head": reading["head"], "whole": reading["whole"],
             # A version 1 reading may have reread only some files, so the owner is told it is one rather than a first.
-            "mode": (cold_reader.mode_of(record) if record.get("schema_version") == cold_reader.SCHEMA_VERSION
+            "mode": (cold_reader.mode_of(record) if record.get("schema_version") in cold_reader.SEALED_VERSIONS
                      else "version-1"),
             "posted": marker is not None, "can_tell": reading["account"]["can_tell"],
             "checked": [{"flag": cold_reader.earlier_line(earlier[flag_id]), "verdict": value["verdict"],
@@ -12613,7 +12613,7 @@ def _recompose_reading(state: WorkState, root: Path, home: Path) -> tuple[bytes 
         return None, head, "the reading's coverage is not in the change set at its base and head"
     # Read as the launch reads its kept diff, text-mode, so the same bytes compose the same prompt.
     diff = None if metadata.get("diff") != "inline" else cold_reader.reading_diff(
-        Path(source), base, head, covered, raw=metadata.get("schema_version") == cold_reader.SCHEMA_VERSION).decode(
+        Path(source), base, head, covered, raw=metadata.get("schema_version") in cold_reader.SEALED_VERSIONS).decode(
         "utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     # A reread's excerpts come from its sealed lines and the source at its head, never from a kept file.
     excerpts = (cold_reader.reading_excerpts(Path(source), metadata)

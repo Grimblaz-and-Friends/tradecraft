@@ -107,7 +107,7 @@ def test_prompt_carries_the_standard_and_the_account_form(repository):
 def test_a_first_reading_is_told_to_flag_only_what_the_change_wrote(repository):
     metadata = cold_reader.load_metadata(build(repository))
     prompt = cold_reader.compose_prompt(metadata, "S", "d").decode("utf-8")
-    assert metadata["mode"] == "first" and metadata["schema_version"] == 2
+    assert metadata["mode"] == "first" and metadata["schema_version"] == 3
     for sentence in ("Flag only what this change wrote: a line the diff adds or changes",
                      "the line just before or just after the removal",
                      "Older lines of a file the change only edits are not flagged",
