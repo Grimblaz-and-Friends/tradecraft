@@ -5637,11 +5637,22 @@ def _cold_reading_marker_error(state: WorkState, marker: Marker) -> str | None:
         return "no cold-reader return precedes this cold-reading marker"
     selected = readings[-1]
     if marker.attributes["status"] == "open":
-        # Two readers of a round can return the same account, so an `open` binds a reading no earlier `open` bound;
-        # where every match is bound, it is that reading's later post, which its latest valid `open` replaces.
+        # Two readers of a round can return the same account, so an `open` binds a reading no earlier `open` bound.
         bound = {value[1] for key, value in state.selected_bundles.items()
                  if key < (marker.source_order, marker.occurrence_order)}
-        selected = next((reading for reading in reversed(readings) if reading["id"] not in bound), selected)
+        unbound = [reading for reading in readings if reading["id"] not in bound]
+        if not unbound:
+            return "cold-reading account quotes a cold-reader return an earlier open already posted"
+
+        def fits(reading: dict) -> tuple[bool, bool]:
+            # Where readers returned the same account, the line naming the reader and the staffing tell them apart.
+            run = reading["run"]
+            qualification = run.get("staffing_qualification")
+            reason = qualification.get("same_vendor_reason") if isinstance(qualification, dict) else None
+            return (_reader_label(reading) in marker.body,
+                    (run.get("staffing_status"), reason)
+                    == (marker.attributes["staffing_status"], marker.attributes.get("same_vendor_reason")))
+        selected = max(reversed(unbound), key=fits)
         if marker.attributes["head"] != selected["head"]:
             return "cold-reading open head differs from the head its reading read"
         _accepted, errors = cold_reader.acceptances(marker.body, selected["flags"])
