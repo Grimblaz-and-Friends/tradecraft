@@ -54,8 +54,8 @@ class Descendants:
             return process
 
     def _swept(self):
-        with _LOCK:
-            others = {pid for pid, owner in _OWNED.items() if owner != id(self)}
+        # Called holding the lock, so no child is started and owned between this scan and the kill that follows it.
+        others = {pid for pid, owner in _OWNED.items() if owner != id(self)}
         return self.children() - self.baseline - others
 
     def children(self):
@@ -71,27 +71,32 @@ class Descendants:
         if not self.available:
             return False
         try:
-            for pid in self._swept():
-                try:
-                    # pidfd pins the process across the scan/kill race.
-                    fd = os.pidfd_open(pid)
-                    try:
-                        signal.pidfd_send_signal(fd, signal.SIGKILL)
-                    finally:
-                        os.close(fd)
-                except ProcessLookupError:
-                    pass
+            with _LOCK:
+                self._kill_swept()
             return True
         except (AttributeError, OSError, ValueError):
             self.available = False
             return False
+
+    def _kill_swept(self):
+        for pid in self._swept():
+            try:
+                # pidfd pins the process across the scan/kill race.
+                fd = os.pidfd_open(pid)
+                try:
+                    signal.pidfd_send_signal(fd, signal.SIGKILL)
+                finally:
+                    os.close(fd)
+            except ProcessLookupError:
+                pass
 
     def finish(self, end):
         if not self.kill():
             return False
         while True:
             try:
-                children = self._swept()
+                with _LOCK:
+                    children = self._swept()
                 live = []
                 for pid in children:
                     try:

@@ -44,3 +44,27 @@ def test_live_descendant_does_not_renew_cleanup_allowance(monkeypatch):
     monkeypatch.setattr(posix_tree, "signal", SimpleNamespace(pidfd_send_signal=lambda *_a: None, SIGKILL=9))
     monkeypatch.setattr(posix_tree, "Path", lambda _p: SimpleNamespace(read_bytes=lambda: b"name) R"))
     assert guard.finish(posix_tree.time.monotonic() - 1) is False
+
+
+def test_a_sweep_spares_the_child_another_live_containment_owns(monkeypatch):
+    # Two containments run side by side in one process: each owns the child it starts, so neither kills the other's.
+    killed = []
+    live = {7, 201, 202}
+    beside = posix_tree.Descendants.__new__(posix_tree.Descendants)
+    beside._owned = set()
+    beside.spawn(lambda: SimpleNamespace(pid=201))
+    guard = posix_tree.Descendants.__new__(posix_tree.Descendants)
+    guard.available, guard.baseline, guard._owned = True, {7}, set()
+    guard.children = lambda: set(live)
+    def kill(pid, _signal):
+        killed.append(pid)
+        live.discard(pid)
+    monkeypatch.setattr(posix_tree, "os", SimpleNamespace(pidfd_open=lambda pid: pid,
+        close=lambda _fd: None, waitpid=lambda *_a: None, WNOHANG=1))
+    monkeypatch.setattr(posix_tree, "signal", SimpleNamespace(pidfd_send_signal=kill, SIGKILL=9))
+    monkeypatch.setattr(posix_tree, "Path", lambda _p: SimpleNamespace(read_bytes=lambda: b"name) R"))
+    try:
+        assert guard.finish(posix_tree.time.monotonic() + 1)
+        assert killed == [202] and 201 in live
+    finally:
+        posix_tree._release(id(beside), beside._owned)
