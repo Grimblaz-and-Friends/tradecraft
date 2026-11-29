@@ -817,6 +817,9 @@ def test_a_reading_whose_record_cannot_be_written_leaves_no_tree_or_diff(change,
 
     monkeypatch.setattr(cold_reader.recipient_tree, "write_record", write_record)
     monkeypatch.setattr(work, "_producer_vendor", lambda *_a, **_k: ("claude", "fixture build bundle"))
+    # Every reader can launch, so the readers are picked whatever CLI this machine has, and the tree is built.
+    monkeypatch.setattr(work, "_runtime_argument", lambda vendor, _explicit=None: [f"--{vendor}", "fixture-cli"])
+    monkeypatch.setattr(dispatch_seat, "is_windows", lambda: False)
     monkeypatch.setattr(work, "_invoke_recipient", lambda *_a: pytest.fail("no seat may launch"))
     fixture = change.state()
     work.validate_marker_claims(fixture)
