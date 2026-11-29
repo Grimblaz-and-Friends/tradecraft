@@ -52,7 +52,7 @@ from winio import utf8_stdio
 VENDORS = ("codex", "claude")
 # Seat defaults follow the owner's 2026-09-29 rulings [D-795].
 DEFAULT_MODELS = {
-    "codex": "gpt-6.1-sol",
+    "codex": "gpt-6.2-sol",
     "claude": "claude-opus-5-5",
 }
 DEFAULT_CODEX_EFFORT = "xhigh"

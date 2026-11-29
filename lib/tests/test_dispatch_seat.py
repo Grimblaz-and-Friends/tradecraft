@@ -328,7 +328,7 @@ def test_real_child_receives_large_utf8_dispatch_and_exact_launch(job, monkeypat
         last = flags[flags.index("--output-last-message") + 1]
         assert flags == ["exec", "--strict-config", "--ignore-user-config",
                          "--ephemeral", "--sandbox", "read-only",
-                         "--json", "--color", "never", "--model", "gpt-6.1-sol",
+                         "--json", "--color", "never", "--model", "gpt-6.2-sol",
                          "--disable", "apps",
                          "-c", "apps._default.enabled=false",
                          "-c", 'model_reasoning_effort="xhigh"',

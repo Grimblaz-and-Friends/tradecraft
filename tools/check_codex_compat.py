@@ -52,7 +52,7 @@ engine = importlib.util.module_from_spec(_ENGINE_SPEC)
 _ENGINE_SPEC.loader.exec_module(engine)
 
 MANIFEST = ROOT / ".claude-plugin" / "plugin.json"
-DEFAULT_MODEL = "gpt-5.6-sol"
+DEFAULT_MODEL = "gpt-6.2-sol"
 DEFAULT_REASONING = "high"
 DEFAULT_TIMEOUT_SECONDS = 300.0
 
