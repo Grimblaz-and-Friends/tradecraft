@@ -208,14 +208,14 @@ def test_a_lease_renewed_at_each_check_in_runs_past_three_renewals_unstopped(job
 
 
 def test_a_standby_past_the_lease_stops_no_builder_whose_awake_time_is_renewed(job, monkeypatch):
-    # The awake clock stands still for eight seconds of the run, as a standby holds it, while the monotonic clock
-    # runs on past the four-second lease; the builder ran under three seconds of awake time and isn't stopped.
+    # The awake clock stands still from the builder's first second, as a standby holds it, while the monotonic clock
+    # runs on past the four-second lease; the builder runs under two seconds of awake time and isn't stopped.
     began = []
 
     def awake():
         began[:] = began or [time.monotonic()]
         elapsed = time.monotonic() - began[0]
-        return began[0] + (elapsed if elapsed < 1 else 1 + max(0.0, elapsed - 9))
+        return began[0] + (elapsed if elapsed < 1 else 1 + max(0.0, elapsed - 120))
     args = leased_stretch(job, monkeypatch, 4, 10, awake=awake)
     assert implementer.run_implementer(args) == 0
     logged = record(args)

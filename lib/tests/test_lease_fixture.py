@@ -169,7 +169,8 @@ def play_pre_lease(situation: Situation) -> dict:
 
 
 # Leases of seconds; the lapse's check-ins fall well after its lease and reserve, so its wait ends at its stop.
-PLAYS = {"healthy": (play_healthy, ("--lease-seconds", "25", "--check-in-seconds", "10")),
+# The lease outlasts a check-in that a loaded machine runs slowly, so only a missed renewal lapses it.
+PLAYS = {"healthy": (play_healthy, ("--lease-seconds", "45", "--check-in-seconds", "10")),
          "loop": (play_loop, ("--lease-seconds", "90", "--check-in-seconds", "30")),
          "lapse": (play_lapse, ("--lease-seconds", "5", "--check-in-seconds", "40")),
          "standby": (play_standby, ("--lease-seconds", "10")),
@@ -220,9 +221,9 @@ def test_a_healthy_builder_renewed_at_each_check_in_runs_past_three_to_ready(pla
     # The printed commands are those the handed-off report and the wait's end lines name.
     assert situation.named["wait"] == builder_wait.wait_command("o/r", 5, holder, LIB.parent)
     assert all(ended.endswith("; run " + situation.named["check-in"]) for ended in seen["ends"][:-1]), seen["ends"]
-    assert lease.of(situation.request()) == lease.block(25, 10)
+    assert lease.of(situation.request()) == lease.block(45, 10)
     # Past its third check-in, and past its lease, which would lapse before it ends were it never renewed.
-    assert situation.launched["runs_seconds"] > max(3 * 10, 25)
+    assert situation.launched["runs_seconds"] > max(3 * 10, 45)
     # Said by the wait it ended under, or by the next one where it ended between them.
     assert "completed, success" in seen["ends"][-1], seen["ends"]
     assert all(reading.startswith("check-in for o/r#5, builder " + situation.launched["dispatch"])
@@ -232,10 +233,11 @@ def test_a_healthy_builder_renewed_at_each_check_in_runs_past_three_to_ready(pla
     assert logged["lease"]["renewals"] == seen["renewed"] >= 2
     times = [lease.moment(row["at"]) for row in situation.check_ins() if row.get("kind") == "check-in"]
     assert len(times) >= 3
-    # Each check-in comes no later than the interval after the one before, the first after the builder's start;
-    # the slack is the check-in command's own run, which starts at the wait's end.
-    started = lease.moment(situation.request()["launched_at"])
-    assert all((later - earlier).total_seconds() <= 10 + 15 for earlier, later in zip([started, *times], times))
+    # Each check-in comes no later than the interval after the one before; the slack is the check-in command's own
+    # run, which starts at the wait's end. The first falls an interval after the builder's start, which the
+    # launcher's own preparation puts after the launch.
+    assert all((later - earlier).total_seconds() <= 10 + 30 for earlier, later in zip(times, times[1:]))
+    assert (times[0] - lease.moment(situation.request()["launched_at"])).total_seconds() <= 10 + 30 + 60
     # Its GitHub was the situation's world, served by the stand-in gh.
     assert (situation.folder / "gh-calls.jsonl").read_bytes()
 

@@ -683,7 +683,7 @@ def test_a_report_the_entrance_posted_for_a_recomposed_check_counts(counted):
     # stand-in return has no `Findings:` tail, so it counts as the one unreadable finding.
     assert report == {"comment": 1, "dispatch": report["dispatch"], "counts": True, "invalid": [],
                       "stage": "use", "builder": report["builder"], "head": report["head"], "criterion": None, "row": None,
-                      "outcome": report["outcome"], "findings": ["F0"]}
+                      "outcome": report["outcome"], "findings": ["F0"], "finding_texts": ["findings-unreadable"]}
     assert report["builder"]
 
 
