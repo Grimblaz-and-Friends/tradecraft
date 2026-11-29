@@ -53,7 +53,6 @@ import codex_implementer as native_codex
 from vendor_cli import CliError, resolve_command
 from winio import utf8_stdio
 
-# Where no per-issue override or machine ruling names a role's model, these are what it launches on.
 PROFILES = {
     "artifact_author": {
         "codex": ("gpt-6.2-sol", "xhigh"),
