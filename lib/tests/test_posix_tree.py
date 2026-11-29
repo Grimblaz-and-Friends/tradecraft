@@ -74,3 +74,4 @@ def test_a_sweep_spares_the_child_another_live_containment_owns(monkeypatch, reu
         assert sorted(killed) == ([201, 202] if reused else [202])
     finally:
         posix_tree._release(id(beside), beside._owned)
+        posix_tree._drop_released()

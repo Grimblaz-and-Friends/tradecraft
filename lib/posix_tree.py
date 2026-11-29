@@ -14,10 +14,17 @@ import weakref
 # So a sweep spares a child that another containment, running beside it in this process, still owns.
 _OWNED: dict[int, tuple[int, bytes | None]] = {}
 _LOCK = threading.RLock()
+# A finished containment's entries, queued by its finalizer, which can run mid-scan, and dropped under the lock.
+_RELEASED: list[tuple[int, set[int]]] = []
 
 
 def _release(owner: int, pids: set[int]) -> None:
-    with _LOCK:
+    _RELEASED.append((owner, pids))
+
+
+def _drop_released() -> None:
+    while _RELEASED:
+        owner, pids = _RELEASED.pop()
         for pid in pids:
             if _OWNED.get(pid, (None,))[0] == owner:
                 del _OWNED[pid]
@@ -55,6 +62,7 @@ class Descendants:
     def spawn(self, start):
         """Start a child under the sweep lock and own it, so no sweep beside this one takes it for an escapee."""
         with _LOCK:
+            _drop_released()
             process = start()
             _OWNED[process.pid] = (id(self), _start_time(process.pid))
             self._owned.add(process.pid)
@@ -62,6 +70,7 @@ class Descendants:
 
     def _swept(self):
         # Called under the lock, so no child is started and owned between this scan and the kill after it.
+        _drop_released()
         others = {pid for pid, (owner, started) in _OWNED.items()
                   if owner != id(self) and started is not None and _start_time(pid) == started}
         return self.children() - self.baseline - others
