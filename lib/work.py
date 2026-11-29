@@ -5476,7 +5476,7 @@ def _ignored_product_incident_suffix(state: WorkState) -> str:
     return f";ignored-product-incident-from={','.join(authors)}" if authors else ""
 
 
-# Design: lib/DESIGN.md#the-cold-reader (COLD_READING_REVIEW through _execute_cold_reader)
+# Design: lib/DESIGN.md#the-cold-reader (COLD_READING_REVIEW through _seat_report)
 
 COLD_READING_REVIEW = (
     "A cold reader who never saw the issue, the brief or the pull request read this change, and the "
@@ -6381,12 +6381,12 @@ def _execute_cold_reader(state: WorkState, decision: Decision, *, dispatch_path:
         "residue": first["residue"], "mode": first["mode"],
         "form": "pass" if len(passed) == len(reports) else "fail",
         "form_errors": next((report["form_errors"] for report in reports if report["form_errors"]), []),
-        # A round of one keeps the single reading's placement at the top, as before there were two seats.
+        # A reread's one reading keeps its placement at the top, so whoever posts it reads it where it always is.
         **({key: reports[0][key] for key in ("verdicts", "standing", "outside") if key in reports[0]}
            if len(reports) == 1 else {}),
         "readers": reports,
     }, state)
-    # The stage fails where the round ends with fewer accounts than it owes, after every replacement.
+    # One account short is no reading the gate counts, so the stage reports it as failed for its caller to rerun.
     return code or (0 if len(passed) == len(reports) else 1)
 
 
@@ -6547,7 +6547,7 @@ def _launch_reader(context: dict, seat: dict, retry_of: str | None) -> dict:
         metadata, context["standard"],
         diff.read_text("utf-8", errors="replace") if metadata["diff"] == "inline" else None, excerpts))
     output = records.resolved_output(None, context["work"], "cold-reader")
-    # The first seat's first launch keeps the run's own deadline; every other gets the stage's whole limit from now.
+    # The run's printed return time is the first launch's; every later launch takes the stage's whole limit from its start.
     deadline = ((lifecycle.current_deadline() if seat["seat"] == 1 and not seat["attempts"] else None)
                 or lifecycle.stage_deadline("cold-reader", context["timeout"]))
     vendor = reader["vendor"]

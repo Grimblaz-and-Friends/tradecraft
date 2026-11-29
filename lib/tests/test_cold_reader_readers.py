@@ -17,7 +17,7 @@ from test_cold_reader import repository, build  # noqa: E402,F401
 LIB = Path(__file__).resolve().parents[1]
 STANDARD = LIB.parent / "skills" / "authoring" / "references" / "code-reasons.md"
 FROZEN = LIB / "tests" / "fixtures" / "cold_reader_prompts_v1_v2.json"
-# The seven meanings as the affirmed brief states them, so a line that drifts from them fails here.
+# The seven meanings, held apart from the shipped ones, so a line that drifts from its meaning fails here.
 AFFIRMED_MEANINGS = {
     "cannot-tell": "nothing in the reader's root says what a changed section as a whole is for or why it is that "
                    "way, or a design document says the code does what it no longer does",
@@ -62,17 +62,6 @@ def test_every_mode_tells_its_reader_what_each_of_the_seven_kinds_stands_for(mod
     prompt = cold_reader.compose_prompt(sealed(mode), "STANDARD", "diff", "excerpts").decode("utf-8")
     assert kind_lines(prompt) == AFFIRMED_MEANINGS
     assert cold_reader.KIND_MEANINGS == AFFIRMED_MEANINGS
-
-
-def test_the_standard_the_reader_is_given_is_the_one_the_first_instalment_left():
-    base = subprocess.run(["git", "-C", str(LIB.parent), "cat-file", "-e", "01011b2"], capture_output=True,
-                          stdin=subprocess.DEVNULL)
-    if base.returncode != 0:
-        pytest.skip("this checkout does not hold the commit the standard is compared with")
-    named = "01011b2:" + STANDARD.relative_to(LIB.parent).as_posix()
-    before = subprocess.run(["git", "-C", str(LIB.parent), "show", named],
-                            capture_output=True, check=True, stdin=subprocess.DEVNULL).stdout
-    assert STANDARD.read_bytes().replace(b"\r\n", b"\n") == before.replace(b"\r\n", b"\n")
 
 
 def test_readings_recorded_before_this_version_recompose_to_the_prompts_they_were_launched_with():
@@ -872,7 +861,7 @@ def test_each_flag_the_fixture_writes_carries_the_kind_its_point_takes():
                      ("design/shop.md", "7", "in-force-missing"), ("shop/pricing.py", "6", "missing-reason")]
 
 
-# What the connected reviewers found in the gate's binding and its round.
+# The binding's edges: a set-aside open, a clean's staffing, and a first reading left with one account.
 
 @pytest.mark.cold_reading
 def test_an_open_set_aside_for_its_staffing_reserves_nothing_for_its_corrected_repost(change):

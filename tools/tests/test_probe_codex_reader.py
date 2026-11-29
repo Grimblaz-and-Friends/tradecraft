@@ -1,4 +1,7 @@
-"""Pins the deterministic half of the Codex reader probe: its launch, its parse and its verdict."""
+"""Pins the deterministic half of the Codex reader probe: its launch, its parse and its verdict.
+
+Design: lib/DESIGN.md#the-cold-reader
+"""
 from __future__ import annotations
 
 import json

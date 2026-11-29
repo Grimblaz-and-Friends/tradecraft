@@ -30,8 +30,8 @@ class Entry:
         return f"{self.vendor}:{self.model}:{self.effort}"
 
 
-# The owner's starting list: today's reader first, so a second reader is measured against a known baseline; a
-# different vendor second; and a second Claude model third, so a pair is still two models when Codex can't launch.
+# A known reader first, so a second is measured against it; another vendor second; and another Claude model third,
+# so a pair is still two models when Codex can't launch.
 SHIPPED = (
     Entry("claude", "claude-opus-5-5", "xhigh"),
     Entry("codex", "gpt-6.2-sol", "xhigh"),

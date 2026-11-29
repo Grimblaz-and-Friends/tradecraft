@@ -53,8 +53,7 @@ import codex_implementer as native_codex
 from vendor_cli import CliError, resolve_command
 from winio import utf8_stdio
 
-# Each role's model and effort per vendor: Codex builds and authors on the current Sol at its highest effort, and
-# Claude's profile is the one the machine switch selects.
+# Where no per-issue override or machine ruling names a role's model, these are what it launches on.
 PROFILES = {
     "artifact_author": {
         "codex": ("gpt-6.2-sol", "xhigh"),
