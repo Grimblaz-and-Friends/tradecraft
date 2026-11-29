@@ -184,8 +184,9 @@ def _buffered_process(command, *, input, cwd, timeout, env=None):
                 raise _launch_error(failure)
             return subprocess.CompletedProcess(command, result.returncode, result.stdout, result.stderr)
     descendants = Descendants()
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, cwd=cwd, env=env, start_new_session=True) as process:
+    with descendants.spawn(lambda: subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                    stderr=subprocess.PIPE, cwd=cwd, env=env,
+                                                    start_new_session=True)) as process:
         def stop_tree():
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -234,7 +235,8 @@ def run_inherited_process(command, *, cwd, timeout, cleanup_deadline, on_tick=No
         worker = ([sys.executable, "-I", "-S", str(Path(__file__).resolve()),
                    str(failure), *command] if os.name == "nt" else command)
         descendants = Descendants() if os.name != "nt" else None
-        child = subprocess.Popen(worker, cwd=cwd, start_new_session=os.name != "nt")
+        start = lambda: subprocess.Popen(worker, cwd=cwd, start_new_session=os.name != "nt")  # noqa: E731
+        child = descendants.spawn(start) if descendants is not None else start()
         def stop():
             if os.name == "nt":
                 if child.poll() is None:
@@ -358,11 +360,12 @@ def run_process(command, *, input, cwd, timeout, on_output=None, on_tick=None,
         worker = ([sys.executable, "-I", "-S", str(Path(__file__).resolve()),
                    str(failure), *command] if os.name == "nt" else command)
         descendants = Descendants() if os.name != "nt" else None
-        process = subprocess.Popen(
+        start = lambda: subprocess.Popen(  # noqa: E731
             worker, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, cwd=cwd, env=env, bufsize=0,
             start_new_session=os.name != "nt",
         )
+        process = descendants.spawn(start) if descendants is not None else start()
         events = queue.Queue()
         captured = {"stdout": bytearray(), "stderr": bytearray()}
 
@@ -872,7 +875,7 @@ def stream_read(command, *, cwd, timeout, env=None, cleanup_deadline=None):
             raise
     else:
         descendants = Descendants()
-        process = subprocess.Popen(command, start_new_session=True, **pipes)
+        process = descendants.spawn(lambda: subprocess.Popen(command, start_new_session=True, **pipes))
     if _CONTAIN:
         preflight.note_read(True)
 

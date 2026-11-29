@@ -1,16 +1,36 @@
-"""Reap Linux session-escaping descendants; report unproved containment elsewhere."""
+"""Reap Linux session-escaping descendants; report unproved containment elsewhere.
+
+Design: lib/DESIGN.md#the-entrances-work-before-a-launch
+"""
 from __future__ import annotations
 
 import os
 from pathlib import Path
 import signal
+import threading
 import time
+import weakref
+
+# The direct children each live containment in this process started, by owner, so one containment's sweep spares a
+# child another, running beside it, still owns.
+_OWNED: dict[int, int] = {}
+_LOCK = threading.RLock()
+
+
+def _release(owner: int, pids: set[int]) -> None:
+    with _LOCK:
+        for pid in pids:
+            if _OWNED.get(pid) == owner:
+                del _OWNED[pid]
 
 
 class Descendants:
     def __init__(self):
         self.available = False
         self.baseline = set()
+        self._owned: set[int] = set()
+        # Held until this containment is gone, past its own wait on the child it started.
+        weakref.finalize(self, _release, id(self), self._owned)
         if not Path("/proc/self/task").is_dir():
             return
         try:
@@ -25,6 +45,19 @@ class Descendants:
         except (AttributeError, OSError, ValueError):
             pass
 
+    def spawn(self, start):
+        """Start a child under the sweep lock and own it, so no sweep beside this one takes it for an escapee."""
+        with _LOCK:
+            process = start()
+            _OWNED[process.pid] = id(self)
+            self._owned.add(process.pid)
+            return process
+
+    def _swept(self):
+        with _LOCK:
+            others = {pid for pid, owner in _OWNED.items() if owner != id(self)}
+        return self.children() - self.baseline - others
+
     def children(self):
         children = set()
         for task in Path("/proc/self/task").iterdir():
@@ -38,7 +71,7 @@ class Descendants:
         if not self.available:
             return False
         try:
-            for pid in self.children() - self.baseline:
+            for pid in self._swept():
                 try:
                     # pidfd pins the process across the scan/kill race.
                     fd = os.pidfd_open(pid)
@@ -58,7 +91,7 @@ class Descendants:
             return False
         while True:
             try:
-                children = self.children() - self.baseline
+                children = self._swept()
                 live = []
                 for pid in children:
                     try:
