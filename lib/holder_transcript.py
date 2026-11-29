@@ -841,7 +841,9 @@ def _call_kinds(name, tool_input, builder, change):
     for segment in _SEGMENT.split(command):
         words = _words(segment)
         program, arguments = _program(words)
-        if program == "work.py" and "run" in arguments and _command_word(arguments) not in HOLDER_DIRECT:
+        if program == "work.py" and _restarts_builder(arguments, change):
+            kinds.add("restart")  # The lease rules direct the holder to restart its own stopped builder.
+        elif program == "work.py" and "run" in arguments and _command_word(arguments) not in HOLDER_DIRECT:
             kinds.add("work-run")  # The read-only decision has no `run`.
         elif program in LAUNCHERS:
             kinds.add("launcher")
@@ -853,12 +855,12 @@ def _call_kinds(name, tool_input, builder, change):
     return kinds, description if len(description) <= 200 else description[:197] + "..."
 
 
-def _runs_entrance(name, tool_input, word):
-    """Whether a tool call runs the entrance's direct command WORD."""
+def _runs_entrance(name, tool_input, word, change=None):
+    """Whether a tool call runs the entrance's direct command WORD, on CHANGE where one is named."""
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if name not in SHELL_TOOLS or not isinstance(command, str):
         return False
-    return any(program == "work.py" and _command_word(arguments) == word
+    return any(program == "work.py" and _command_word(arguments) == word and _names_entrance_change(arguments, change)
                for program, arguments in (_program(_words(segment)) for segment in _SEGMENT.split(command)))
 
 
@@ -867,9 +869,35 @@ def _starts_wait(name, tool_input):
     return _runs_entrance(name, tool_input, "wait")
 
 
-def _runs_check_in(name, tool_input):
-    """Whether a tool call runs the entrance's `check-in`, the read a holder makes at each of its builder's check-ins."""
-    return _runs_entrance(name, tool_input, "check-in")
+def _runs_check_in(name, tool_input, change=None):
+    """Whether a tool call runs the entrance's `check-in`, the read a holder makes at each of its builder's check-ins,
+    on CHANGE (repository, issue) where one is named."""
+    return _runs_entrance(name, tool_input, "check-in", change)
+
+
+def _option(arguments, name):
+    """The value the entrance's option NAME is given, or None."""
+    for index, word in enumerate(arguments):
+        if word == name and index + 1 < len(arguments):
+            return arguments[index + 1]
+        if word.startswith(name + "="):
+            return word.split("=", 1)[1]
+    return None
+
+
+def _names_entrance_change(arguments, change):
+    """Whether an entrance call's --repo and --issue name CHANGE (repository, issue, ...); any call, with none."""
+    if change is None:
+        return True
+    repository, issue = _option(arguments, "--repo"), _option(arguments, "--issue")
+    return (isinstance(repository, str) and repository.lower() == str(change[0]).lower()
+            and isinstance(issue, str) and issue.lstrip("#") == str(change[1]))
+
+
+def _restarts_builder(arguments, change):
+    """Whether an entrance call is `run handoff --resume-reason` on CHANGE, the holder restarting its stopped builder."""
+    return (_command_words(arguments)[:2] == ["run", "handoff"] and _option(arguments, "--resume-reason") is not None
+            and _names_entrance_change(arguments, change))
 
 
 # The entrance's options that take no value, so the word after one can still be its command. Written out, because
@@ -877,15 +905,20 @@ def _runs_check_in(name, tool_input):
 ENTRANCE_FLAGS = frozenset({"--cloud", "--job-from-artifact", "--preview", "--help", "-h"})
 
 
-def _command_word(arguments):
-    """The entrance's command, its first word that is neither an option nor an option's value."""
-    words = iter(arguments)
+def _command_words(arguments):
+    """The entrance's words that are neither an option nor an option's value: its command, then its stage."""
+    words, found = iter(arguments), []
     for word in words:
         if not word.startswith("-"):
-            return word
-        if "=" not in word and word not in ENTRANCE_FLAGS:
+            found.append(word)
+        elif "=" not in word and word not in ENTRANCE_FLAGS:
             next(words, None)
-    return None
+    return found
+
+
+def _command_word(arguments):
+    """The entrance's command, its first word that is neither an option nor an option's value."""
+    return next(iter(_command_words(arguments)), None)
 
 
 def _prompt_kind(record, waits=frozenset()):
@@ -1024,7 +1057,7 @@ def _activity(session, start, end, home, builder=None, change=None):
 
 
 def _listed(calls, wanted):
-    order = ("work-run", "launcher", "agent", "session", "message", "github-write", "unresolved")
+    order = ("work-run", "launcher", "agent", "session", "message", "github-write", "unresolved", "restart")
     return [{**call, "kinds": [kind for kind in order if kind in call["kinds"] and kind in wanted]}
             for call in calls if call["kinds"] & wanted]
 
@@ -1047,8 +1080,10 @@ def handoff_quiet(session: str | None, start: datetime | str | None, end: dateti
     builder or wrote to the change on GitHub; ``launches`` is ``launch_calls``
     over the same window, whatever message came before each; ``unprompted``
     lists each reply no owner or peer message asked for; ``unresolved`` lists
-    each message whose recipient cannot be told apart from the builder. A
-    stage or launcher call is in both of the first lists, because it both
+    each message whose recipient cannot be told apart from the builder;
+    ``restarts`` lists each `run handoff --resume-reason` on this change, the
+    restart of a stopped builder the lease rules direct, which breaks no quiet.
+    A stage or launcher call is in both of the first lists, because it both
     acts on the change and starts something. ``builder`` is the builder's
     identities, its session id and dispatch id; ``change`` is (repository,
     issue, pull request or None). The bounds are datetimes or a record's
@@ -1059,15 +1094,15 @@ def handoff_quiet(session: str | None, start: datetime | str | None, end: dateti
         found, unprompted, gaps = _activity(session, start, end, home, builder, change)
     except (OSError, TranscriptError) as exc:
         return {"status": "unknown", "calls": [], "launches": [], "unprompted": [], "unresolved": [],
-                "reason": str(exc)}
+                "restarts": [], "reason": str(exc)}
     calls, launches = _listed(found, QUIET_BREAKING), _listed(found, LAUNCHING)
-    unresolved = _listed(found, {"unresolved"})
+    unresolved, restarts = _listed(found, {"unresolved"}), _listed(found, {"restart"})
     # A record that could not be read, or a recipient that might be the builder, might be the act looked for.
     reason = "; ".join([*gaps, *(f"cannot tell whether {call['description']} reached the builder"
                                  for call in unresolved)]) or None
     status = "not-quiet" if calls or launches or unprompted else "unknown" if reason else "quiet"
     return {"status": status, "calls": calls, "launches": launches, "unprompted": unprompted,
-            "unresolved": unresolved, "reason": reason}
+            "unresolved": unresolved, "restarts": restarts, "reason": reason}
 
 
 def launch_calls(session: str | None, start: datetime | str | None, end: datetime | str | None, *,
@@ -1095,8 +1130,9 @@ def cache_rewrite(tokens):
 
 
 def check_in_turns(session: str | None, start: datetime | str | None, end: datetime | str | None, *,
-                   home=None) -> dict:
-    """Each holder turn over [start, end) that ran the entrance's `check-in`, with that turn's replies.
+                   change: tuple[str, int] | None = None, home=None) -> dict:
+    """Each holder turn over [start, end) that ran the entrance's `check-in` on ``change`` (repository, issue), or
+    on any change where none is named, with that turn's replies.
 
     A turn begins at a reply after a finished turn or a prompt, as ``_activity`` reads one, and holds every reply up
     to the next. Each turn carries its replies' ledger entries in order, the reply ids whose usage the transcript
@@ -1145,7 +1181,7 @@ def check_in_turns(session: str | None, start: datetime | str | None, end: datet
                 waits.add(block["id"])
             when = timestamp(record.get("timestamp"))
             if (current["check_in"] is None and when is not None and start <= when < end
-                    and _runs_check_in(block.get("name"), block.get("input"))):
+                    and _runs_check_in(block.get("name"), block.get("input"), change)):
                 command = " ".join(str((block.get("input") or {}).get("command")).split())
                 current["check_in"] = {"call_at": when.isoformat(), "call_id": block.get("id"),
                                        "description": command if len(command) <= 200 else command[:197] + "...",

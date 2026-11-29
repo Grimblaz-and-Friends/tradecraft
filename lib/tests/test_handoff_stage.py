@@ -219,6 +219,7 @@ def test_1011_a_spent_handoff_is_refused(tmp_path, monkeypatch, holder, quiet_re
 
 def test_1045_a_launched_handoff_takes_no_fixed_limit_and_refuses_one_before_anything_is_made(
         tmp_path, monkeypatch, holder, quiet_report, no_spawn):
+    claude_machine()  # A launched builder: a Codex one is started by hand and keeps its limit.
     state = stored(tmp_path, *PLANNED)
     assert refused(monkeypatch, holder, state, "--timeout-seconds", "3600") == "stretch-is-leased"
     assert refused(monkeypatch, holder, state, "--timeout-seconds", "30000", "--budget-override-reason",

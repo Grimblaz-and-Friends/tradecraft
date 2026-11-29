@@ -2106,7 +2106,8 @@ def route_split(*, holder_replies: list[dict], start: datetime | None, builder_b
         the Claude configuration in force names when omitted. Each local Claude builder launch, fresh or
         resumed, is priced by the replies its own stdout stream names, at the usage that transcript records
         for them; a stream or transcript that cannot be read leaves the builder figure unknown.
-    apart: the ids of holder replies priced elsewhere, its check-in turns', left out of both holder figures.
+    apart: the ids of holder replies priced elsewhere, the turns matched to the change's check-ins, left out of
+        both holder figures.
 
     Each figure is ``{"status": "priced", "usd", "amount", ...}`` or ``{"status": "unknown", "reason"}``; a
     builder figure read from a hand-started log also carries the ``vendor``, ``model`` and ``models`` it observed.
@@ -2155,8 +2156,9 @@ def route_split(*, holder_replies: list[dict], start: datetime | None, builder_b
 def check_in_cost(turns: list[dict], rates=None) -> dict[str, object]:
     """Each holder check-in turn's calls priced at the card, and their sum, apart from the holder's other replies.
 
-    turns: ``holder_transcript.check_in_turns``'s turns, each with its replies' ledger entries and the reply ids
-    the transcript holds no usage for; one such reply leaves that turn's figure, and the sum, unknown.
+    turns: the ``holder_transcript.check_in_turns`` turns matched to the change's check-in rows
+    (``route_report.matched_check_in_turns``), each with its replies' ledger entries and the reply ids the
+    transcript holds no usage for; one such reply leaves that turn's figure, and the sum, unknown.
     Design: lib/DESIGN.md#the-builder-route
     """
     card = _card(rates if rates is not None else load_rates(Path(__file__).with_name("rates.json")))

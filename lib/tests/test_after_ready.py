@@ -96,14 +96,15 @@ def test_1011_the_final_pass_launches_nothing_but_one_send_back(
         assert refused(monkeypatch, holder, state, stage) == "final-pass-launches-nothing", stage
     assert refused(monkeypatch, holder, state, "send-back") == "dispatch-absent"
     assert refused(monkeypatch, holder, state, "send-back", "--dispatch", words(tmp_path),
-                   "--timeout-seconds", "3601") == "stretch-is-leased"
+                   "--timeout-seconds", "3601") == "limit-above-default"
     capsys.readouterr()
     transport = Recorder()
     assert run(monkeypatch, holder, state, "send-back", "--dispatch", words(tmp_path), transport=transport) == 0
     out = capsys.readouterr().out
     second = next(request for request in hand_requests() if request["dispatch_id"] != first["dispatch_id"])
     assert second["handoff"]["resume_of"] == first["dispatch_id"]
-    assert "timeout_seconds" not in second["handoff"]["send_back"]
+    # A hand-started builder keeps its send-back limit, since no lease bounds it.
+    assert second["handoff"]["send_back"]["timeout_seconds"] == 3600
     assert ("Re-run the checks your changes make stale, answer each point, post proof and then a new readiness record.\n\n"
             "Point 1: the floor skips lib/new.py.\n") in out and second["dispatch_id"] in out
     [(endpoint, body)] = transport.posted
@@ -234,6 +235,10 @@ def test_1011_a_launched_builder_is_resumed_in_its_own_session(
         assert refused(monkeypatch, holder, state, "catch-up") == "catch-up-not-due"
     transport = Recorder()
     extra = ("--dispatch", words(tmp_path)) if stage == "send-back" else ()
+    # A launched builder's resume runs under the lease, so a figure on it is refused before anything launches.
+    assert refused(monkeypatch, holder, state, stage, *extra, "--timeout-seconds", "1800",
+                   transport=transport) == "stretch-is-leased"
+    assert transport.posted == []
     assert run(monkeypatch, holder, state, stage, *extra, transport=transport) == 0
     [pointer] = [json.loads(path.read_bytes()) for path in
                  work.launch_tree.pointer_directory(work.records.default_record_root()).glob("*.json")]
@@ -311,14 +316,13 @@ def test_1011_the_release_report_carries_the_builder_route(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("stage", ["send-back", "catch-up"])
-def test_1045_a_resume_after_ready_runs_under_the_lease_and_takes_no_figure(stage):
-    for given in ({"timeout_seconds": 3601.0, "budget_override_reason": None},
-                  {"timeout_seconds": 7200.0, "budget_override_reason": "a long merge"},
-                  {"timeout_seconds": None, "budget_override_reason": "a long merge"}):
-        with pytest.raises(work.RouteRefused, match="stretch-is-leased"):
-            work._resume_limit(SimpleNamespace(stage=stage, **given))
-    assert work._resume_limit(SimpleNamespace(stage=stage, timeout_seconds=None,
-                                              budget_override_reason=None)) is None
+def test_1045_a_hand_started_resume_after_ready_keeps_its_limit(stage):
+    above = SimpleNamespace(stage=stage, timeout_seconds=3601.0, budget_override_reason=None)
+    with pytest.raises(work.RouteRefused, match="limit-above-default.*--budget-override-reason"):
+        work._resume_limit(above)
+    assert work._resume_limit(SimpleNamespace(stage=stage, timeout_seconds=7200.0,
+                                              budget_override_reason="a long merge")) == {
+        "timeout_seconds": 7200.0, "override_reason": "a long merge"}
 
 
 class Failing(Recorder):

@@ -6768,33 +6768,36 @@ def _builder_route_decision(state: WorkState, *, as_ended: bool = False) -> Deci
                         "No stretch launch of this work in this term; compose the handoff and launch the builder.",
                         status="holder-owned", launch_settings=_handoff_launch_plan(state, None, safe=True))
     reading = readiness_reading(state, builder_checks(state)) or {}
-    if reading.get("status") == "stopped" and reading.get("from_last_launch", True):
-        stop = reading.get("stop") or {}
-        shape = stop.get("kind") == "shape"
+    stopped = reading.get("status") == "stopped"
+    stop = (reading.get("stop") or {}) if stopped else {}
+    shape = stop.get("kind") == "shape"
+    stopped_by_lease = _lease_stop(state)
+
+    def stopped_record() -> Decision:
         return Decision("stretch-stopped", False, None,
                         "shape-stop" if shape else "cannot-launch" if stop.get("kind") == "cannot-launch"
                         else "builder-stopped",
                         json.dumps({"record": reading.get("record"), "stop": stop,
                                     "way_on": SHAPE_WAY if shape else HOLDER_RESTART_WAY}, ensure_ascii=True),
                         status="holder-owned")
-    stopped_by_lease = _lease_stop(state)
-    if stopped_by_lease is not None and not (reading.get("status") == "ready" and reading.get("from_last_launch")):
-        cause, ended = stopped_by_lease
+
+    def lease_stopped(cause: str, ended: str | None) -> Decision:
         return Decision("stretch-stopped", False, None, cause, json.dumps(
-            {"record": reading.get("record"),
+            {"record": reading.get("record"), **({"stop": stop} if stopped else {}),
              "detail": (f"the holder ended the builder's lease: {ended}" if cause == "lease-ended" else
                         "nobody renewed the builder's lease in time, so its launcher stopped it"),
              "way_on": OWNER_DIRECTION_WAY if cause == "lease-ended" else HOLDER_RESTART_WAY}, ensure_ascii=True),
             status="holder-owned")
-    if reading.get("status") == "stopped":
-        stop = reading.get("stop") or {}
-        shape = stop.get("kind") == "shape"
-        return Decision("stretch-stopped", False, None,
-                        "shape-stop" if shape else "cannot-launch" if stop.get("kind") == "cannot-launch"
-                        else "builder-stopped",
-                        json.dumps({"record": reading.get("record"), "stop": stop,
-                                    "way_on": SHAPE_WAY if shape else HOLDER_RESTART_WAY}, ensure_ascii=True),
-                        status="holder-owned")
+    # A lease the holder ended waits on the owner's direction whatever record the builder posted first, so the
+    # holder never restarts it on its own; only a Shape stop, the owner's too, keeps its own way.
+    if stopped_by_lease is not None and stopped_by_lease[0] == "lease-ended" and not shape:
+        return lease_stopped(*stopped_by_lease)
+    if stopped and reading.get("from_last_launch", True):
+        return stopped_record()
+    if stopped_by_lease is not None and not (reading.get("status") == "ready" and reading.get("from_last_launch")):
+        return lease_stopped(*stopped_by_lease)
+    if stopped:
+        return stopped_record()
     if reading.get("status") == "ready" and state.pr is None:
         # The stretch is the builder turn here, so a ready builder with no pull request owes one, as on the relay.
         return Decision("open-pull-request", False, None, "builder-returned-without-pull-request",
@@ -13449,8 +13452,6 @@ def _handoff_flags(args: argparse.Namespace) -> None:
     if args.by_hand is not None and (":" not in args.by_hand or not all(
             part.strip() for part in args.by_hand.split(":", 1))):
         raise WorkError("--by-hand takes VENDOR:MODEL")
-    if args.by_hand is None and args.ended_reason is None:
-        _refuse_fixed_limit(args, "handoff")
     limit = args.timeout_seconds if args.timeout_seconds is not None else DEFAULT_STRETCH_TIMEOUT_SECONDS
     if limit > DEFAULT_STRETCH_TIMEOUT_SECONDS and args.budget_override_reason is None:
         raise HandoffRefused("limit-above-default", f"--timeout-seconds {limit:g} is above the stretch's "
@@ -13723,6 +13724,10 @@ def _execute_handoff_held(state: WorkState, args: argparse.Namespace, holder_roo
                              "--ended-reason")
     limit = args.timeout_seconds if args.timeout_seconds is not None else DEFAULT_STRETCH_TIMEOUT_SECONDS
     vendor, model, by_hand = _handoff_vendor(state, args)
+    if not by_hand:
+        # Refused by the builder's resolved mode, before any tree is made: a Codex builder is started by hand
+        # and keeps its limit, as a --by-hand one does.
+        _refuse_fixed_limit(args, "handoff")
     supplied = None
     if args.dispatch is not None:
         supplied = args.dispatch.expanduser().resolve()
@@ -13827,6 +13832,7 @@ def _resume_handoff(state, args, store, holder_root, spent) -> int:
                                 + f"export {launch_tree.DISPATCH_VARIABLE}={written['dispatch_id']}\n".encode("ascii"))
         sys.stdout.flush()
         return 0
+    _refuse_fixed_limit(args, "handoff")  # A launched restart is leased; a reopened hand record returned above.
     root, branch = request.get("root"), request.get("lineage_branch")
     try:
         session = lifecycle.recovery_session(request, run)
@@ -14009,9 +14015,17 @@ def _send_back_markers(state: WorkState) -> list[Marker]:
                    and (term is None or _source_order(marker) > _source_order(term))), key=_source_order)
 
 
-def _resume_limit(args: argparse.Namespace) -> None:
-    """A send-back and a catch-up resume run under the lease as the first launch does, so they take no figure."""
-    _refuse_fixed_limit(args, args.stage)
+def _resume_limit(args: argparse.Namespace) -> dict:
+    """A hand-started record's send-back or catch-up limit, which the release report lists above its default.
+
+    A launched resume runs under the lease as the first launch does, and `_resume_ready_builder` refuses a figure
+    for it once it knows the builder was launched.
+    """
+    limit = args.timeout_seconds if args.timeout_seconds is not None else DEFAULT_SEND_BACK_TIMEOUT_SECONDS
+    if limit > DEFAULT_SEND_BACK_TIMEOUT_SECONDS and args.budget_override_reason is None:
+        raise RouteRefused("limit-above-default", f"run {args.stage}: --timeout-seconds {limit:g} is above its "
+                           f"{DEFAULT_SEND_BACK_TIMEOUT_SECONDS:g}; give --budget-override-reason")
+    return {"timeout_seconds": limit, "override_reason": args.budget_override_reason}
 
 
 def _resume_ready_builder(state: WorkState, args: argparse.Namespace, text: bytes, key: str, record: dict,
@@ -14031,6 +14045,9 @@ def _resume_ready_builder(state: WorkState, args: argparse.Namespace, text: byte
         raise RouteRefused("nothing-to-resume", f"run {args.stage}: no stretch of this work in this term")
     _order, _path, request, run = spent[-1]
     handed = _handed_block(request)
+    if request.get("started_by") != "hand":
+        _refuse_fixed_limit(args, args.stage)
+        record = {name: value for name, value in record.items() if name not in ("timeout_seconds", "override_reason")}
     block = dict(handed, resume_of=request.get("dispatch_id"), **{key: record})
     if request.get("started_by") == "hand":
         block["dispatch"] = uuid.uuid4().hex
@@ -14082,7 +14099,7 @@ def _execute_send_back(state: WorkState, args: argparse.Namespace, github) -> in
     marker = "<!-- tradecraft:send-back:v1 dispatch={} -->\n\n"
     if len(words) + len(marker.format("0" * 32)) > COMMENT_LIMIT_BYTES:
         raise RouteRefused("send-back-oversized", "run send-back: the text would pass GitHub's comment limit")
-    _resume_limit(args)
+    limit = _resume_limit(args)
 
     def post(dispatch_id: str) -> dict:
         posted = _post_comment(github, f"repos/{state.repo}/issues/{state.issue_number}/comments",
@@ -14096,7 +14113,7 @@ def _execute_send_back(state: WorkState, args: argparse.Namespace, github) -> in
         added = post(sent["dispatch_id"])
         _emit_report({"stage": "send-back", "status": "marker-posted", **added}, state)
         return 1 if added.get("error") else 0
-    record = {"dispatch_sha256": hashlib.sha256(words).hexdigest()}
+    record = {**limit, "dispatch_sha256": hashlib.sha256(words).hexdigest()}
     return _resume_ready_builder(state, args, SEND_BACK_HEADER + words, "send_back", record, post)
 
 
@@ -14106,8 +14123,7 @@ def _catch_up_resume(state: WorkState, args: argparse.Namespace, recommendation:
     if recommendation.stage != "catch-up":
         raise RouteRefused("catch-up-not-due", f"run catch-up: the decision is {recommendation.stage}; on the "
                            "builder route the holder's catch-up only resumes a ready builder whose base moved")
-    _resume_limit(args)
-    record = {"base": ((state.synchronization or {}).get("base") or {}).get("sha")}
+    record = {**_resume_limit(args), "base": ((state.synchronization or {}).get("base") or {}).get("sha")}
     return _resume_ready_builder(state, args, CATCH_UP_LINE, "catch_up_resume", record)
 
 
@@ -14318,8 +14334,8 @@ def _builder_route_report(state: WorkState, rules: dict[str, object] | None = No
                                            ("resume", block.get("resume_limit") or {},
                                             DEFAULT_STRETCH_TIMEOUT_SECONDS))
               if isinstance(part.get("timeout_seconds"), (int, float)) and part["timeout_seconds"] > default]
-    # The term's check-ins, each matched to the holder turn that ran it in the transcript of the session that
-    # launched its builder, and that turn priced apart from the holder's other replies.
+    # The term's check-ins, each matched to the holder turn that ran this change's check-in in the transcript of the
+    # session that launched its builder; only a matched turn is priced apart from the holder's other replies.
     term_launches = {request.get("dispatch_id") for _o, _p, request, _r in stretches}
     rows = [row for row in lease.rows(lease.check_in_record(state.repo, state.issue_number))
             if row.get("dispatch") in term_launches]
@@ -14329,12 +14345,14 @@ def _builder_route_report(state: WorkState, rules: dict[str, object] | None = No
         if session is not None and request.get("started_by") != "hand":
             opened_by.setdefault(session, launched)
     for session, launched in opened_by.items():
-        read = holder_transcript.check_in_turns(session, launched, datetime.now(timezone.utc).isoformat())
+        read = holder_transcript.check_in_turns(session, launched, datetime.now(timezone.utc).isoformat(),
+                                                change=(state.repo, state.issue_number))
         turns += read["turns"]
         if read["status"] == "unknown":
             unread.append(read["reason"])
+    matched = route_report.matched_check_in_turns(rows, turns)
     try:
-        check_in_cost = change_cost.check_in_cost(turns)
+        check_in_cost = change_cost.check_in_cost(matched)
     except (OSError, ValueError, change_cost.CostError) as exc:
         check_in_cost = {"turns": [], "total": {"status": "unknown", "reason": f"the check-ins' cost: {exc}"}}
     check_ins = route_report.check_ins(
@@ -14346,7 +14364,8 @@ def _builder_route_report(state: WorkState, rules: dict[str, object] | None = No
              "completed_at": (run or {}).get("completed_at"),
              "interruption_cause": (run or {}).get("interruption_cause"),
              "lease_ended_reason": (run or {}).get("lease_ended_reason"), "lease": (run or {}).get("lease"),
-             "resume_of": block.get("resume_of"), "resume_reason": block.get("resume_reason")}
+             "resume_of": block.get("resume_of"), "resume_reason": block.get("resume_reason"),
+             "recovery_restart_reason": block.get("recovery_restart_reason")}
             for (_o, _p, request, run), (_request, block) in zip(stretches, blocks)])
     try:
         usage = change_cost.default_holder_usage(state.repo, state.issue_number)
@@ -14362,7 +14381,7 @@ def _builder_route_report(state: WorkState, rules: dict[str, object] | None = No
             seat_bundles=lifecycle.launch_bundles(store, work, None),
             hand_usage_log=Path(usage_log) if isinstance(usage_log, str) and Path(usage_log).is_file() else None,
             hand_vendor=str((hand.get("requested") or {}).get("vendor") or "").lower() if hand else None,
-            apart={identity for turn in turns for identity in turn["reply_ids"]})
+            apart={identity for turn in matched for identity in turn["reply_ids"]})
         if not usage.is_file():
             # No closed holder transcript is not a holder that spent nothing.
             cost.update({name: {"status": "unknown", "reason": f"no holder usage record: {usage}"}
@@ -14503,7 +14522,7 @@ def _leased_launch(store: Path, work: str, instalment: str | None, *, reading: b
             raise RouteRefused("launch-has-no-lease", f"the builder launch {request.get('dispatch_id')} was made "
                                "before the lease and keeps its fixed limit; it has no lease to renew")
         raise RouteRefused("builder-stopped", f"the builder launch {request.get('dispatch_id')} has ended; "
-                           "read the decision, and restart it with run handoff --resume-reason where it is healthy")
+                           "read the decision once and take the way on it names")
     pointer = launched[0]
     request = json.loads(Path(pointer["request"]).read_bytes())
     if lease.of(request) is None and not reading:
@@ -14534,14 +14553,13 @@ def _lease_command(args: argparse.Namespace) -> int:
     if run_record.get("completed_at") or (held and held.get("awake_seconds_left", 1) <= 0):
         raise RouteRefused("builder-stopped", f"the builder launch {pointer['dispatch_id']} has stopped"
                            + (": its lease lapsed" if held.get("awake_seconds_left", 1) <= 0 else "")
-                           + "; read the decision, and restart it with run handoff --resume-reason where it is "
-                           "healthy")
+                           + "; read the decision once and take the way on it names")
     try:
         entry = lease.write(lease.path_for(pointer["request"]), args.stage, args.reason.strip(),
                             (args.holder_session_id or "").strip() or None)
     except lease.LeaseError as exc:
-        raise RouteRefused(exc.code, f"the builder launch {pointer['dispatch_id']}: {exc}; read the decision, and "
-                           "restart it with run handoff --resume-reason where it is healthy") from exc
+        raise RouteRefused(exc.code, f"the builder launch {pointer['dispatch_id']}: {exc}; read the decision "
+                           "once and take the way on it names") from exc
     lease.append(lease.check_in_record(args.repo, args.issue), {
         "kind": "lease", "at": entry["at"], "dispatch": pointer["dispatch_id"], "instalment": args.instalment,
         "action": args.stage, "reason": entry["reason"], "sequence": entry["sequence"],
@@ -14578,7 +14596,13 @@ def _check_in_command(state: WorkState, args: argparse.Namespace) -> int:
     earlier = [row for row in lease.rows(record) if row.get("kind") == "check-in"
                and row.get("dispatch") == pointer["dispatch_id"]]
     named = check_in.names(found, floor, earlier[-1].get("floor") if earlier else None)
-    builder = {"work": work, "dispatch": pointer["dispatch_id"], "head": _head_sha(state),
+    run_record = launch.run or {}
+    ended = (f"{run_record['completed_at']}: {run_record.get('lifecycle') or 'completed'}, "
+             f"{run_record.get('outcome') or 'no outcome recorded'}"
+             + (f", {run_record['interruption_cause']}" if run_record.get("interruption_cause") else "")
+             + (f" ({run_record['lease_ended_reason']})" if run_record.get("lease_ended_reason") else "")
+             if run_record.get("completed_at") else None)
+    builder = {"work": work, "dispatch": pointer["dispatch_id"], "head": _head_sha(state), "ended": ended,
                "last_steps": [step.text() for step in (launch.log.steps[-check_in.LAST_STEPS:]
                                                         if launch.log else [])], **values}
     text = check_in.compose(builder, found, floor, named)

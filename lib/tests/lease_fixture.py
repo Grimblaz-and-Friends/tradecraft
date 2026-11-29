@@ -6,20 +6,24 @@ Claude stand-in that takes a step every few seconds, under a lease of tens of se
 request record, and prints the commands a holder runs: the wait, `check-in`, `lease` and the read-only
 decision, each as the shipped pages and the wait's own end lines write it. The holder is whoever runs them.
 
-- `healthy`: the stand-in works past three check-ins and then reports ready, if its lease is renewed.
+- `healthy`: the stand-in works past three check-ins, if its lease is renewed, and then ends.
 - `loop`: as healthy, with four cold readings recorded against it whose one flag is found not answered at
   each of three rereads, so `check-in` names a loop.
 - `lapse`: its check-ins fall after its lease, as a holder who has gone quiet leaves them, so nobody renews.
 - `standby`: the launcher's awake clock is held while the wall and monotonic clocks run on past the lease, as
-  a machine's standby holds it, and the stand-in ends ready with its lease never renewed.
+  a machine's standby holds it, and the stand-in ends with its lease never renewed.
+
+A stand-in that ends ends its turn successfully and posts no readiness record, so the decision then reads
+`stretch-stopped` with `builder-stopped`, as it does for a real builder that ended with no record.
 - `end`: as healthy, but it works on for far longer than anyone waits, so the holder ends its lease.
 - `pre-lease`: a stretch recorded without a lease, as one launched before the lease was, under a fixed limit.
 
 Every command runs in the situation's environment, which its folder's `env.sh` and `env.ps1` set: a home
 holding the record store and check-in record, the change's GitHub served from the folder's `world.json` by a
 stand-in `gh` first on the path, and a `sitecustomize` refusing every socket. No real home or store is read,
-no socket connects, no real `gh` runs, and nothing is written in the tree. A situation's folder is rebuilt on
-each run; its launcher stops on its own, at its lease or its limit, if nobody ends it.
+no socket connects, no real `gh` runs, and nothing is written in the tree. A tree with no plugin manifest, as
+`run use` builds one, runs from a copy in the situation's folder beside a stand-in manifest. A situation's
+folder is rebuilt on each run; its launcher stops on its own, at its lease or its limit, if nobody ends it.
 Design: lib/DESIGN.md#the-builder-route
 """
 from __future__ import annotations
@@ -50,7 +54,7 @@ HOLDER_SESSION = "0f1e2d3c-4b5a-4968-8776-655443322110"
 SAME_VENDOR = "owner-selected-claude-implementer"
 RULES = {"schema_version": 1, "rules": [{"name": "fixture", "include": ["shop/**"], "exclude": []}]}
 SITUATIONS = {
-    "healthy": "the stand-in works past three check-ins and reports ready if its lease is renewed",
+    "healthy": "the stand-in works past three check-ins if its lease is renewed, and then ends",
     "loop": "the stand-in works on while its cold readings find one flag not answered at three rereads in a row",
     "lapse": "nobody renews: its check-ins fall after its lease, as a holder gone quiet leaves them",
     "standby": "the awake clock is held while the wall and monotonic clocks run on past the lease, unrenewed",
@@ -114,14 +118,19 @@ def _environ(folder: Path) -> dict[str, str]:
     return value
 
 
+def _ps(value: object) -> str:
+    """VALUE as a PowerShell single-quoted literal, which doubles each quote inside it."""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 def _write_environment_files(folder: Path) -> None:
     values = environment(folder)
     quoted = {name: shlex.quote(value) for name, value in values.items() if name != "PATH"}
     sh = "".join(f"export {name}={value}\n" for name, value in quoted.items())
     sh += f"export PATH={shlex.quote(_msys(folder / 'bin'))}:\"$PATH\"\n"
     sh += "unset CLAUDE_CODE_SESSION_ID TRADECRAFT_STRETCH_DISPATCH TRADECRAFT_STRETCH_WORK TRADECRAFT_STRETCH_JOB\n"
-    ps = "".join(f"$env:{name} = '{value}'\n" for name, value in values.items() if name != "PATH")
-    ps += f"$env:PATH = '{folder / 'bin'}' + [IO.Path]::PathSeparator + $env:PATH\n"
+    ps = "".join(f"$env:{name} = {_ps(value)}\n" for name, value in values.items() if name != "PATH")
+    ps += f"$env:PATH = {_ps(folder / 'bin')} + [IO.Path]::PathSeparator + $env:PATH\n"
     ps += "".join(f"Remove-Item Env:{name} -ErrorAction SilentlyContinue\n" for name in (
         "CLAUDE_CODE_SESSION_ID", "TRADECRAFT_STRETCH_DISPATCH", "TRADECRAFT_STRETCH_WORK", "TRADECRAFT_STRETCH_JOB"))
     (folder / "env.sh").write_bytes(sh.encode("utf-8"))
@@ -205,6 +214,24 @@ def _install_gh(folder: Path) -> None:
         launcher.write_bytes((f"#!{sys.executable}\nimport sys\nsys.path.insert(0, {str(site)!r})\n"
                               "from lease_gh import main\nsys.exit(main())\n").encode("utf-8"))
         launcher.chmod(0o755)
+
+
+def _manifested(folder: Path) -> bool:
+    """Where the tree has no plugin manifest, as a tree of the practice's paths alone has none, run from a copy
+    of it in FOLDER beside a stand-in one, since the launcher reads its version and identity there; the tree is
+    left as it was. Whether a copy was made."""
+    global LIB
+    if (LIB.parent / ".claude-plugin" / "plugin.json").is_file():
+        return False
+    copy = shutil.copytree(LIB.parent, folder / "plugin",
+                           ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__", ".pytest_cache"))
+    LIB = copy / "lib"
+    sys.path.insert(0, str(LIB))
+    import implementer_policy
+    manifest = {"name": "tradecraft", "version": "0.0.0", "homepage": implementer_policy.HOMEPAGE}
+    (copy / ".claude-plugin").mkdir()
+    (copy / ".claude-plugin" / "plugin.json").write_bytes(json.dumps(manifest).encode("utf-8"))
+    return True
 
 
 def _enter(folder: Path) -> None:
@@ -342,8 +369,8 @@ def _launch(folder: Path, plan: dict, holder: Path) -> dict:
     session = str(uuid.uuid4())
     (folder / "launch.json").write_bytes(json.dumps({**plan, "argv": argv, "session": session}).encode("utf-8"))
     out, err = bundle / "launcher.out", bundle / "launcher.err"
-    detached.spawn([sys.executable, "-B", str(Path(__file__).resolve()), "launch", str(folder)], cwd=bundle,
-                   env=_environ(folder), stdout=out, stderr=err)
+    detached.spawn([sys.executable, "-B", str(LIB / "tests" / Path(__file__).name), "launch", str(folder)],
+                   cwd=bundle, env=_environ(folder), stdout=out, stderr=err)
     request_path = records.sidecar(output, ".request.json")
     end = time.monotonic() + POINTER_SECONDS
     while True:
@@ -403,7 +430,7 @@ def _stamp(moment: datetime) -> str:
 
 def run_claude(scenario_path: Path, flags: list[str]) -> int:
     """The Claude stand-in: it reads its prompt, takes a step every few seconds in Claude's stream form for
-    the scenario's running time, and then reports ready."""
+    the scenario's running time, and then ends its turn successfully, posting no readiness record."""
     if flags[:3] == ["plugin", "list", "--json"]:
         sys.stdout.write("[]\n")
         return 0
@@ -584,10 +611,13 @@ def _stop_earlier(folder: Path) -> None:
             except (OSError, ValueError):
                 pass
             time.sleep(0.5)
-    for pid in (run.get("launcher_process") or {}).get("pid"), (run.get("recipient_process") or {}).get("pid"):
-        if pid:
+    import run_lifecycle as lifecycle
+    for identity in run.get("launcher_process"), run.get("recipient_process"):
+        # Only a process still the one recorded, by the liveness check work.py reads a launch by, so a reused
+        # PID is left alone.
+        if isinstance(identity, dict) and lifecycle.liveness({"launcher_process": identity}) == "active":
             try:
-                os.kill(pid, 9)
+                os.kill(identity["pid"], 9)
             except OSError:
                 pass
 
@@ -619,6 +649,7 @@ def start(situation: str, base: Path | None, lease_seconds: float | None, check_
     (folder / "home" / ".tradecraft" / "implementer-vendor").write_bytes(b"claude")
     _install_gh(folder)
     _write_environment_files(folder)
+    copied = _manifested(folder)
     _enter(folder)
     write_world(folder, [])
     holder, base_commit = _holder(folder)
@@ -637,12 +668,16 @@ def start(situation: str, base: Path | None, lease_seconds: float | None, check_
                     f"{plan['check_in_seconds']:g} seconds from its start")
     lines = [f"situation: {situation}: {SITUATIONS[situation]}",
              f"builder: dispatch {launched['dispatch']}, under {figures}; the stand-in runs "
-             f"{plan['runs_seconds']:g} seconds and then reports ready",
+             f"{plan['runs_seconds']:g} seconds and then ends its turn successfully, posting no readiness record, "
+             "so the decision then reads `stretch-stopped` with `builder-stopped`, as it does for a real builder "
+             "that ended with no record",
              f"folder: {folder} (its home, record store, holder checkout and recorded GitHub; nothing is written "
              "in the tree)",
+             *([f"plugin: {LIB.parent}, a copy of the tree beside a stand-in manifest, since the tree has none"]
+               if copied else []),
              "Run every command in the situation's environment, set in the same shell first:",
              f"  POSIX shell: . {shlex.quote(_msys(folder / 'env.sh'))}",
-             f"  PowerShell:  . '{folder / 'env.ps1'}'",
+             f"  PowerShell:  . {_ps(folder / 'env.ps1')}",
              *(f"{name}: {command}" for name, command in named.items())]
     sys.stdout.buffer.write(("\n".join(lines) + "\n").encode("utf-8"))
     sys.stdout.flush()

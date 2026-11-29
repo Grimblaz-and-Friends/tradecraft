@@ -383,6 +383,21 @@ def _matched_turns(readings, turns):
     return matched
 
 
+def _readings(rows):
+    return sorted((row for row in rows if row.get("kind") == "check-in" and _at(row.get("at"))),
+                  key=lambda row: _at(row["at"]))
+
+
+def matched_check_in_turns(rows: list, turns: list) -> list[dict]:
+    """The holder turns matched to the check-in rows, in the rows' time order, as ``check_ins`` matches them.
+
+    Only these are this change's check-ins, so only they are priced apart; a turn no row matches, a refused call,
+    stays in the holder's own cost.
+    """
+    listed = [turn for turn in turns or () if isinstance(turn, dict)]
+    return [turn for turn in _matched_turns(_readings(rows or ()), listed) if turn is not None]
+
+
 def _missed_hour(turn, unread):
     """Whether a check-in's turn reloaded the holder's conversation, and why; None where it can't be told."""
     if turn is None:
@@ -418,25 +433,25 @@ def check_ins(rows: list | None, *, turns: dict | None = None, cost: dict | None
     """The builder route's check-ins, its lease stops and its restarts, each with its time and reason.
 
     ``rows`` is the change's check-in record (``lease.rows``); ``turns`` is ``holder_transcript.check_in_turns``;
-    ``cost`` is ``change_cost.check_in_cost`` over those turns, in their order; ``launches`` is each stretch launch
-    as ``{dispatch, launched_at, completed_at, interruption_cause, lease_ended_reason, lease, resume_of,
-    resume_reason}``. A check-in's outcome is the first lease action taken on its builder before that builder's
-    next check-in, because the holder judges and renews in the turn the check-in starts.
+    ``cost`` is ``change_cost.check_in_cost`` over ``matched_check_in_turns``, in their order; ``launches`` is each
+    stretch launch as ``{dispatch, launched_at, completed_at, interruption_cause, lease_ended_reason, lease,
+    resume_of, resume_reason, recovery_restart_reason}``. A check-in's outcome is the first lease action taken on its
+    builder before that builder's next check-in, because the holder judges and renews in the turn the check-in starts.
     Design: lib/DESIGN.md#the-builder-route
     """
     if not _list_of_dicts(rows):
         return {"status": UNKNOWN, "reason": "the check-in record was not read", "entries": [], "stops": [],
                 "restarts": [], "missed_hours": None, "cost": None, "rendered": ""}
-    readings = sorted((row for row in rows if row.get("kind") == "check-in" and _at(row.get("at"))),
-                      key=lambda row: _at(row["at"]))
+    readings = _readings(rows)
     actions = sorted((row for row in rows if row.get("kind") == "lease" and _at(row.get("at"))),
                      key=lambda row: _at(row["at"]))
     transcript = turns if isinstance(turns, dict) else {"status": UNKNOWN, "turns": [],
                                                          "reason": "the holder's transcript was not read"}
     listed = [turn for turn in transcript.get("turns") or () if isinstance(turn, dict)]
-    figures = dict(zip((turn.get("call_id") for turn in listed), (cost or {}).get("turns") or ()))
+    matched = _matched_turns(readings, listed)
+    figures = dict(zip((turn.get("call_id") for turn in matched if turn is not None), (cost or {}).get("turns") or ()))
     entries = []
-    for row, turn in zip(readings, _matched_turns(readings, listed)):
+    for row, turn in zip(readings, matched):
         when = _at(row["at"])
         until = next((_at(other["at"]) for other in readings if other.get("dispatch") == row.get("dispatch")
                       and _at(other["at"]) > when), None)
@@ -454,18 +469,33 @@ def check_ins(rows: list | None, *, turns: dict | None = None, cost: dict | None
                 "compacted_before")} | {"cost": figures.get(turn.get("call_id"))},
             "missed_hour": missed, "missed_reason": why})
     launches = [launch for launch in launches or () if isinstance(launch, dict)]
+    # A restart is the holder's resume of a stopped builder, which carries its reason; a send-back or catch-up
+    # resume also names the launch it resumes, but is no restart.
     restarts = [{"dispatch": launch.get("dispatch"), "resume_of": launch.get("resume_of"),
-                 "at": launch.get("launched_at"), "reason": launch.get("resume_reason"),
+                 "at": launch.get("launched_at"),
+                 "reason": launch.get("resume_reason") or launch.get("recovery_restart_reason"),
                  "after": next((other.get("interruption_cause") for other in launches
                                 if other.get("dispatch") == launch.get("resume_of")), None)}
-                for launch in launches if launch.get("resume_of")]
-    found = {"status": "read", "reason": transcript.get("reason") if transcript.get("status") == UNKNOWN else None,
-             "entries": entries,
+                for launch in launches if launch.get("resume_reason") or launch.get("recovery_restart_reason")]
+    unread = transcript.get("reason") if transcript.get("status") == UNKNOWN else None
+    found = {"status": "read", "reason": unread, "entries": entries,
              "stops": [_stop(launch, restarts) for launch in launches
                        if launch.get("interruption_cause") in LEASE_STOPS],
              "restarts": restarts, "missed_hours": sum(1 for entry in entries if entry["missed_hour"]),
-             "cost": None if cost is None else cost.get("total")}
+             "cost": None if cost is None else _check_in_total(cost.get("total"), entries, unread)}
     return {**found, "rendered": render_check_ins(found)}
+
+
+def _check_in_total(total, entries, unread):
+    """The check-in turns' sum, unknown with its reason where a check-in's turn was not read or not priced, because a
+    sum short of a check-in is not the check-ins' cost; with no check-ins, the priced zero stands."""
+    if not entries or not isinstance(total, dict) or total.get("status") != "priced":
+        return total
+    short = [entry for entry in entries
+             if ((entry.get("turn") or {}).get("cost") or {}).get("status") != "priced"]
+    reasons = ([f"the holder's transcript was not read: {unread}"] if unread else []) + (
+        [f"{len(short)} of {len(entries)} check-in(s) have no priced turn in the holder's transcript"] if short else [])
+    return {"status": UNKNOWN, "reason": "; ".join(reasons)} if reasons else total
 
 
 def _inline(text) -> str:

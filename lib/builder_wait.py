@@ -349,8 +349,10 @@ def _span(seconds) -> str:
 
 
 def _lease_span(seconds) -> str:
-    # A fixture's lease of seconds still reads as time left, where whole minutes would read 0m.
-    return f"{int(seconds)}s" if seconds < 60 else _span(seconds)
+    # A fixture's lease of seconds still reads as time left, where whole minutes would round it away.
+    if seconds < 60:
+        return f"{int(seconds)}s"
+    return f"{int(seconds) // 60}m{int(seconds) % 60:02d}s" if seconds < 600 else _span(seconds)
 
 
 def status_line(work: str, values: dict) -> str:
@@ -590,7 +592,11 @@ def wait(store, repo: str, issue: int, *, instalment: str | None = None, out=Non
             "sees it there")
         return 0
     ended = _last_ended(store, work, instalment)
-    say(f"no launched builder of {work} is running" + (f"; {ended}" if ended else ""))
+    # Its builder has ended, so the holder's next step is the one the decision names, as at any wait's end.
+    decision = (f"; read the decision once: "
+                f"{wait_command(repo, issue, holder_root, plugin_root or Path(__file__).resolve().parent.parent, instalment, '')}"
+                if holder_root is not None and ended else "")
+    say(f"no launched builder of {work} is running" + (f"; {ended}" if ended else "") + decision)
     return 0
 
 

@@ -21,9 +21,9 @@ LAST_STEPS = 3
 # A named flag is cut to this, so several loops on long flag lines still leave the reading within its bound.
 NAMED_LIMIT = 200
 CAN_TELL_NO = "Can tell: no"
-# The floor evaluation's outcomes, as the reading names them.
-FLOOR_STATES = {"builder-met": "passing", "ci-met": "passing", "builder-red": "failing", "pending": "pending",
-                "builder-missing": "not yet run", "fallback": "not yet run"}
+# The floor evaluation's outcomes, as the reading names them; a declared CI job that failed reads `blocked`.
+FLOOR_STATES = {"builder-met": "passing", "ci-met": "passing", "builder-red": "failing", "blocked": "failing",
+                "pending": "pending", "builder-missing": "not yet run", "fallback": "not yet run"}
 
 
 def _span(seconds) -> str:
@@ -37,6 +37,10 @@ def _span(seconds) -> str:
 
 def _short(head) -> str:
     return str(head)[:7] if head else "no head"
+
+
+def _cut(text: str, limit: int = NAMED_LIMIT) -> str:
+    return text if len(text) <= limit else text[:limit - 3] + "..."
 
 
 def _group(report: dict) -> tuple:
@@ -54,12 +58,19 @@ def checks(reports: list[dict] | None) -> list[dict]:
     """Each check the builder has run, with its rounds in report order, read from the reports that count.
 
     A cold reading's round says, for a reread, which earlier flags it found answered and not answered, and which
-    new flags stand; a flag outside the change is counted apart and never stands.
+    new flags stand; a flag outside the change is counted apart and never stands. A dispatch is one round however
+    many times its report was posted.
     """
     grouped: dict[tuple, list[dict]] = {}
+    seen: set = set()
     for report in reports or ():
         if not report.get("counts"):
             continue
+        dispatch = report.get("dispatch")
+        if dispatch is not None:
+            if dispatch in seen:
+                continue
+            seen.add(dispatch)
         grouped.setdefault(_group(report), []).append(report)
     found = []
     for key, rounds in grouped.items():
@@ -91,10 +102,12 @@ def checks(reports: list[dict] | None) -> list[dict]:
 
 
 def loops(found: list[dict]) -> list[str]:
-    """What the loop rule names: one cold-reading flag not answered at three rereads in a row, or a check whose
-    standing count is above zero and doesn't go down across three rounds in a row.
+    """What the loop rule names, judged at the latest rounds only: one cold-reading flag not answered at the last
+    three rereads in a row, or a check whose standing count is above zero in each of its last three rounds and
+    doesn't go down across them.
 
-    A falling count, flags answered at the next reread, and flags outside the change name nothing.
+    A falling count, flags answered at the next reread, flags outside the change, and a loop a later round has
+    cleared name nothing, since the reading says how the builder is doing now.
     """
     named = []
     for check in found:
@@ -102,27 +115,18 @@ def loops(found: list[dict]) -> list[str]:
         if check["stage"] == "cold-reader":
             run: dict[str, int] = {}
             for entry in rounds:
-                if entry.get("mode", "first") == "first":
-                    run = {}
-                    continue
-                run = {flag: run.get(flag, 0) + 1 for flag in entry.get("carried", [])}
-                stuck = [flag for flag, count in run.items() if count >= LOOP_ROUNDS]
-                if stuck:
-                    flag = stuck[0] if len(stuck[0]) <= NAMED_LIMIT else stuck[0][:NAMED_LIMIT - 3] + "..."
-                    named.append(f"loop: the {check['check']}'s flag {flag} is not answered at "
-                                 f"{run[stuck[0]]} rereads in a row")
-                    break
-            else:
-                stuck = None
+                run = {} if entry.get("mode", "first") == "first" else {
+                    flag: run.get(flag, 0) + 1 for flag in entry.get("carried", [])}
+            stuck = [flag for flag, count in run.items() if count >= LOOP_ROUNDS]
             if stuck:
+                named.append(f"loop: the {check['check']}'s flag {_cut(stuck[0])} is not answered at "
+                             f"{run[stuck[0]]} rereads in a row")
                 continue
-        counts = [entry["standing"] for entry in rounds]
-        for index in range(LOOP_ROUNDS - 1, len(counts)):
-            window = counts[index - LOOP_ROUNDS + 1:index + 1]
-            if window[-1] > 0 and all(later >= earlier for earlier, later in zip(window, window[1:])):
-                named.append(f"loop: the {check['check']}'s standing count doesn't go down across "
-                             f"{LOOP_ROUNDS} rounds in a row: " + ", ".join(str(count) for count in window))
-                break
+        window = [entry["standing"] for entry in rounds[-LOOP_ROUNDS:]]
+        if (len(window) == LOOP_ROUNDS and all(count > 0 for count in window)
+                and all(later >= earlier for earlier, later in zip(window, window[1:]))):
+            named.append(f"loop: the {check['check']}'s standing count doesn't go down across "
+                         f"{LOOP_ROUNDS} rounds in a row: " + ", ".join(str(count) for count in window))
     return named
 
 
@@ -152,22 +156,28 @@ def _round_line(number: int, entry: dict) -> str:
     return line
 
 
+def _size(lines: list[str]) -> int:
+    return len("\n".join(lines).encode("utf-8")) + 1
+
+
 def compose(builder: dict, found: list[dict], floor: str, named: list[str]) -> str:
     """The reading as printed, within ``LIMIT_BYTES``: where a list is cut, a count says how much was left out.
 
     BUILDER holds the dispatch, its wall and awake running time, renewals, awake time left, quiet time and last
-    steps, read once from the launch's records.
+    steps, read once from the launch's records, and `ended`, how the launch ended where it has.
     """
-    timing = (f"lease renewed {builder.get('renewals') or 0} time(s), {_span(builder.get('awake_seconds_left'))} "
+    ended = builder.get("ended")
+    timing = ("stopped, so no lease is left to renew" if ended and builder.get("lease_seconds") else
+              f"lease renewed {builder.get('renewals') or 0} time(s), {_span(builder.get('awake_seconds_left'))} "
               "awake left" if builder.get("lease_seconds") else
               # A launch from before the lease keeps its fixed limit, so the reading names that in place of a lease.
               f"no lease: launched before the lease, under a fixed limit of {_span(builder.get('limit_seconds'))}")
     head = [f"check-in for {builder.get('work')}, builder {builder.get('dispatch')}",
+            *([f"ended: {_cut(ended)}"] if ended else []),
             f"running {_span(builder.get('running_seconds'))} wall, {_span(builder.get('awake_seconds_run'))} awake; "
             f"{timing}; quiet {_span(builder.get('quiet_seconds'))}",
-            "last steps: " + ("; ".join(builder.get("last_steps") or []) or "none read")]
-    tail = [f"floor at head {_short(builder.get('head'))}: {floor}",
-            "names: " + ("; ".join(named) if named else "nothing")]
+            _cut("last steps: " + ("; ".join(builder.get("last_steps") or []) or "none read"), 3 * NAMED_LIMIT)]
+    floor_line = f"floor at head {_short(builder.get('head'))}: {floor}"
     body = []
     for check in found:
         body.append(f"{check['check']}: {len(check['rounds'])} round(s)")
@@ -175,19 +185,25 @@ def compose(builder: dict, found: list[dict], floor: str, named: list[str]) -> s
         # Each standing flag of the latest round, so the holder sees what a fix would answer.
         latest = check["rounds"][-1] if check["rounds"] else None
         for finding in (latest or {}).get("findings", []):
-            body.append(f"    stands: {finding}")
+            body.append(f"    stands: {_cut(finding)}")
     if not found:
         body.append("checks: none run yet")
-
-    def size(lines):
-        return len("\n".join(lines).encode("utf-8")) + 1
-
+    # The names line is bounded too: what doesn't fit is counted, so the bound holds whatever the checks name.
+    shown = list(named)
+    while True:
+        left = len(named) - len(shown)
+        names_line = "names: " + ("; ".join(shown) if shown else "nothing" if not named else "") + (
+            f"{'; ' if shown else ''}{left} more not shown" if left else "")
+        if _size([*head, floor_line, names_line]) + 64 <= LIMIT_BYTES or not shown:
+            break
+        shown.pop()
+    tail = [floor_line, names_line]
     lines = [*head, *body, *tail]
-    if size(lines) <= LIMIT_BYTES:
+    if _size(lines) <= LIMIT_BYTES:
         return "\n".join(lines) + "\n"
     # The newest rounds and the head and tail lines matter most, so the oldest body lines go first.
     kept = list(body)
-    while kept and size([*head, f"... {len(body) - len(kept)} earlier line(s) left out", *kept, *tail]) > LIMIT_BYTES:
+    while kept and _size([*head, f"... {len(body) - len(kept)} earlier line(s) left out", *kept, *tail]) > LIMIT_BYTES:
         kept.pop(0)
     return "\n".join([*head, f"... {len(body) - len(kept)} earlier line(s) left out", *kept, *tail]) + "\n"
 

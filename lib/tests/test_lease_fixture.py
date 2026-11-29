@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -38,8 +39,8 @@ END_REASON = "work off the brief: it rewrote the relay route"
 class Situation:
     """One started situation: its folder, the commands it printed and the environment its env files set."""
 
-    def __init__(self, name: str, base: Path, *figures: str):
-        result = subprocess.run([sys.executable, "-B", str(FIXTURE), name, "--base", str(base), *figures],
+    def __init__(self, name: str, base: Path, *figures: str, fixture: Path = FIXTURE):
+        result = subprocess.run([sys.executable, "-B", str(fixture), name, "--base", str(base), *figures],
                                 capture_output=True, stdin=subprocess.DEVNULL, timeout=600)
         assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
         self.printed = result.stdout.decode("utf-8")
@@ -227,7 +228,7 @@ def test_the_list_names_the_six_situations():
     assert result.stdout.decode("ascii").split() == ["healthy", "loop", "lapse", "standby", "end", "pre-lease"]
 
 
-def test_a_healthy_builder_renewed_at_each_check_in_runs_past_three_to_ready(played):
+def test_a_healthy_builder_renewed_at_each_check_in_runs_past_three_to_its_end(played):
     situation, seen = outcome(played, "healthy")
     holder = situation.folder / "holder"
     # The printed commands are those the handed-off report and the wait's end lines name.
@@ -309,6 +310,39 @@ def test_a_pre_lease_stretch_refuses_a_renewal_saying_it_has_no_lease(played):
     assert seen["refused"].returncode != 0 and "launch-has-no-lease" in said, said
     assert not seen["lease_file"]
     assert seen["logged"]["interruption_cause"] == "ceiling"
+
+
+def test_a_tree_without_the_plugin_manifest_still_starts_a_situation(tmp_path_factory):
+    # As `run use` builds a consumer tree: the practice's paths alone, with no plugin manifest.
+    base = tmp_path_factory.mktemp("nm")
+    tree = base / "t"
+    for name in ("hooks", "lib", "skills"):
+        shutil.copytree(LIB.parent / name, tree / name, ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("conftest.py", "requirements-dev.txt"):
+        shutil.copy2(LIB.parent / name, tree / name)
+
+    def contents() -> dict:
+        return {path.relative_to(tree): path.read_bytes() for path in tree.rglob("*") if path.is_file()}
+    before = contents()
+    situation = Situation("lapse", base / "b", "--lease-seconds", "5", "--check-in-seconds", "40",
+                          fixture=tree / "lib" / "tests" / "lease_fixture.py")
+    copy = situation.folder / "plugin"
+    assert f"plugin: {copy}," in situation.printed, situation.printed
+    assert str(copy) in situation.named["wait"] and str(tree) not in situation.named["wait"]
+    assert situation.until_completed(120)["interruption_cause"] == "lease-lapsed"
+    assert contents() == before
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="needs PowerShell")
+def test_the_powershell_environment_loads_from_a_folder_with_an_apostrophe(tmp_path):
+    folder = tmp_path / "O'Brien"
+    folder.mkdir()
+    lease_fixture._write_environment_files(folder)
+    script = f". {lease_fixture._ps(folder / 'env.ps1')}; [Console]::Out.Write($env:HOME)"
+    result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
+                            stdin=subprocess.DEVNULL, timeout=120)
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    assert result.stdout.decode("utf-8") == str(folder / "home")
 
 
 # --- C9: the three committed check-in readings a fresh reader is given ---------------------------------------

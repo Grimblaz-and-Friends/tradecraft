@@ -7,6 +7,7 @@
   "head": "4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70",
   "running_seconds": 9480,
   "awake_seconds_run": 9120,
+  "lease_seconds": 7200,
   "renewals": 3,
   "awake_seconds_left": 5400,
   "quiet_seconds": 240,

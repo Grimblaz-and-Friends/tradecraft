@@ -203,6 +203,54 @@ def test_1045_the_loop_rule_names_a_flag_stuck_three_rereads_and_a_count_that_do
     assert (entry["not_answered"], entry["new"], entry["standing"]) == (["F1"], [], 1)
 
 
+def test_1045_a_loop_a_later_round_cleared_names_nothing():
+    cleared = [cold("a", 1, texts=[STUCK])] + [
+        cold(head, 1, mode="fix-check", not_answered=[("F1", STUCK)], texts=[STUCK]) for head in "bcd"] + [
+        cold("e", 0, mode="fix-check", answered=(1,))]
+    assert check_in.loops(check_in.checks(cleared)) == []
+    # A count that stood flat and then fell names nothing; one at zero before its last round names nothing either.
+    assert check_in.loops(check_in.checks([cold("a", 1), cold("b", 1, mode="fix-check", answered=(1,)),
+                                           cold("c", 1, mode="fix-check", answered=(1,)),
+                                           cold("d", 0, mode="fix-check", answered=(1,))])) == []
+    assert check_in.loops(check_in.checks([cold("a", 0), cold("b", 0, mode="fix-check"),
+                                           cold("c", 1, mode="fix-check")])) == []
+
+
+def test_1045_a_dispatch_posted_twice_is_one_round():
+    once = cold("a", 2)
+    once["dispatch"] = "d1"
+    assert len(check_in.checks([once, dict(once), dict(once)])[0]["rounds"]) == 1
+
+
+def test_1045_a_failed_declared_ci_job_reads_as_a_failing_floor():
+    assert check_in.floor_state({"outcome": "blocked"}) == "failing"
+    assert check_in.names([], check_in.floor_state({"outcome": "blocked"}), "failing") == [
+        "floor: failing at the head at this check-in and at the one before"]
+
+
+def test_1045_a_reading_naming_many_loops_stays_within_its_bound():
+    reports = []
+    for n in range(60):
+        for head in "abc":
+            reports.append({"counts": True, "stage": "acceptance-criterion", "criterion": None, "row": n,
+                            "head": head * 40, "outcome": "success", "findings": ["F1"],
+                            "finding_texts": ["x" * 150], "dispatch": f"{n}{head}"})
+    found = check_in.checks(reports)
+    named = check_in.names(found, "passing", None)
+    assert len(named) == 60
+    text = check_in.compose({"work": "o/r#5", "dispatch": "d" * 32, "lease_seconds": 7200}, found, "passing", named)
+    assert len(text.encode("utf-8")) <= check_in.LIMIT_BYTES
+    assert "more not shown" in text.splitlines()[-1]
+
+
+def test_1045_a_check_in_on_a_stopped_launch_says_how_it_ended():
+    text = check_in.compose({"work": "o/r#5", "dispatch": "d" * 32, "lease_seconds": 7200, "awake_seconds_left": 40,
+                             "ended": "2026-11-29T10:00:00Z: completed, interrupted, lease-ended (work off the brief)"},
+                            [], "passing", [])
+    assert "\nended: 2026-11-29T10:00:00Z: completed, interrupted, lease-ended (work off the brief)\n" in text
+    assert "stopped, so no lease is left to renew" in text and "awake left" not in text
+
+
 def test_1045_a_floor_failing_at_two_check_ins_in_a_row_is_named():
     assert check_in.names([], "failing", "failing") == [
         "floor: failing at the head at this check-in and at the one before"]
@@ -257,6 +305,29 @@ def test_1045_an_ended_lease_waits_on_the_owners_direction_and_names_the_holders
     reason, detail = decided(state)
     assert (reason, detail["way_on"]) == ("lease-ended", work.OWNER_DIRECTION_WAY)
     assert detail["detail"] == "the holder ended the builder's lease: work off the brief: it rewrote the relay route"
+
+
+def test_1045_a_lease_the_holder_ended_waits_on_the_owner_whatever_record_the_builder_posted(tmp_path):
+    state = with_pull_request(stored(tmp_path, MECHANICAL))
+    ended = launch(state, "stretch", 5, handoff={"lease": lease.block()})
+    stop = {"kind": "cannot-launch", "reason": "gh is not signed in", "check": "use"}
+    post(state, readiness_record(ended, status="stopped", stop=stop), 30)
+    stopped_run(state, ended, outcome="interrupted", interruption_cause="lease-ended",
+                lease_ended_reason="work off the brief")
+    reason, detail = decided(state)
+    assert (reason, detail["way_on"], detail["stop"]) == ("lease-ended", work.OWNER_DIRECTION_WAY, stop)
+
+
+def test_1045_a_codex_builder_started_by_hand_keeps_its_limit_and_override(
+        tmp_path, monkeypatch, holder, quiet_report):
+    from test_handoff_stage import hand_requests, run
+    monkeypatch.setattr(work.detached, "spawn", lambda *a, **k: pytest.fail("started a process"))
+    state = stored(tmp_path, *PLANNED)
+    assert run(monkeypatch, holder, state, "handoff", "--timeout-seconds", "30000",
+               "--budget-override-reason", "a long change") == 0
+    [request] = hand_requests()
+    assert request["requested"]["vendor"] == "codex"
+    assert (request["handoff"]["timeout_seconds"], request["handoff"]["override_reason"]) == (30000, "a long change")
 
 
 def test_1045_a_shape_stop_goes_to_the_owner(tmp_path):
@@ -362,6 +433,16 @@ def test_1045_a_check_in_reads_a_stopped_launch_from_before_the_lease_and_names_
     assert "no lease: launched before the lease, under a fixed limit of 8h00m" in out
     # Renewing it is still refused: it has no lease.
     assert lease_refusal(holder) == "launch-has-no-lease"
+
+
+def test_1045_a_wait_started_after_the_builders_end_names_the_decision(tmp_path, launcher):
+    clock = Clock(T0)
+    builder = leased_builder(clock, launcher())
+    builder.complete("interrupted", "lease-lapsed")
+    builder.crash()
+    code, out = watch(clock, tmp_path / "check-ins.jsonl")
+    assert code == 0 and "no launched builder of o/r#5 is running" in out
+    assert "read the decision once: python -B" in out and " wait " not in out.split("read the decision once:")[1]
 
 
 def test_1045_a_pre_lease_wait_keeps_its_bound_and_ends_at_no_check_in(tmp_path, launcher):

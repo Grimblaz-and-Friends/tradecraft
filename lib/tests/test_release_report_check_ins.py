@@ -2,8 +2,9 @@
 
 Guards what `run release-report`'s builder_route says of a leased builder: each check-in with its time, whole
 reading and the lease action that followed it; each lapse and restart with its reason; the check-in turns priced
-apart from the holder's other replies; a check-in whose turn reloaded the conversation named `missed_hour`; and a
-holder's check-in turns, started by a wait's end, never breaking its quiet.
+apart from the holder's other replies, only where they ran this change's check-in and wrote its row, and their sum
+unknown where any check-in's turn is; a check-in whose turn reloaded the conversation named `missed_hour`; and a
+holder's check-in turns, started by a wait's end, and its restart of a stopped builder never breaking its quiet.
 Design: lib/DESIGN.md#the-builder-route
 """
 from __future__ import annotations
@@ -33,6 +34,8 @@ STOOD_IN = ("GitHubREST", "_read_policy_state", "_cold_reading_decision", "_eval
 SESSION = route_fixture.HOLDER_SESSION
 WAIT = r'python -B "C:\plugin\lib\work.py" wait --repo o/r --issue 5 --root "C:\holder"'
 CHECK_IN = r'python -B "C:\plugin\lib\work.py" check-in --repo o/r --issue 5 --root "C:\holder"'
+OTHER_CHECK_IN = r'python -B "C:\plugin\lib\work.py" check-in --repo o/r --issue 6 --root "C:\holder"'
+RESTART = r'python -B "C:\plugin\lib\work.py" run handoff --resume-reason "the floor passed" --repo o/r --issue 5'
 # A reason that says `run` is still the lease's reason, not a stage the holder ran.
 RENEW = r'python -B "C:\plugin\lib\work.py" lease renew --reason "healthy: the floor passes, run on" --repo o/r --issue 5'
 HOLD = r'python -B "C:\plugin\lib\work.py" lease hold --reason "the cold reading loops on F2" --repo o/r --issue 5'
@@ -118,8 +121,9 @@ def minutes(count: float) -> datetime:
     return route_fixture.START + timedelta(minutes=count)
 
 
-def leased_fixture(fixture, tmp_path, monkeypatch):
-    """A launched builder ready at head, three check-ins on it, its lease lapsed, and the holder's restart."""
+def leased_fixture(fixture, tmp_path, monkeypatch, between=()):
+    """A launched builder ready at head, three check-ins on it, its lease lapsed, and the holder's restart; BETWEEN
+    is holder records set between the first check-in's turn and the second's."""
     state = route_fixture.ready_launched(fixture)
     store, records = fixture.store, fixture.records
     [(_order, run_path, request, run)] = fixture.lifecycle.launch_bundles(store, route_fixture.WORK, {"stretch"})
@@ -154,7 +158,7 @@ def leased_fixture(fixture, tmp_path, monkeypatch):
     write_transcript(projects, [
         heard(minutes(5)), *waited("w0", minutes(5) + timedelta(seconds=30)),
         *check_in_turn(1, minutes(8), "w0-0"),
-        heard(minutes(9)), reply("other", minutes(9) + timedelta(seconds=1)),
+        heard(minutes(9)), reply("other", minutes(9) + timedelta(seconds=1)), *between,
         *check_in_turn(2, minutes(11), "w1-0", cache=REWRITTEN, lease_call=HOLD),
         *check_in_turn(3, minutes(14), "w2-0", lease_call=None),
     ])
@@ -221,6 +225,113 @@ def test_the_release_report_lists_each_check_in_lapse_and_restart_with_its_time_
     # In time order: the three check-ins, the lapse, then the restart.
     order = [rendered.index(text) for text in ("round 1", "round 2", "round 3", "lease lapsed", "restarted")]
     assert order == sorted(order)
+
+
+def owner_turn(name, when, command):
+    """A turn the owner's message starts, running COMMAND and ending."""
+    second = timedelta(seconds=1)
+    return [heard(when), reply(name, when + second, shell(command)), result(f"{name}-0", when + 2 * second),
+            reply(f"{name}-done", when + 3 * second)]
+
+
+def test_only_check_ins_on_this_change_that_wrote_a_row_are_priced_apart(tmp_path, restored, monkeypatch):
+    """A check-in on another change, and a refused one on this change, stay in the holder's own cost."""
+    fixture = route_fixture.Fixture(tmp_path)
+    try:
+        state, _builder, _restart, replies = leased_fixture(fixture, tmp_path, monkeypatch, between=[
+            *owner_turn("elsewhere", minutes(9.5), OTHER_CHECK_IN), *owner_turn("refused", minutes(10), CHECK_IN)])
+        report = work._builder_route_report(state, route_fixture.RULES)
+    finally:
+        fixture.stop()
+    found = report["check_ins"]
+    assert [entry["turn"]["call_id"] for entry in found["entries"]] == ["c1-0", "c2-0", "c3-0"]
+    turn_ids = {identity for entry in found["entries"] for identity in entry["turn"]["reply_ids"]}
+    assert not turn_ids & {"elsewhere", "elsewhere-done", "refused", "refused-done"}
+    cost, after = found["cost"], report["cost_split"]["holder_after"]
+    assert cost["status"] == "priced" and cost["turns"] == 3 and cost["replies"] == len(turn_ids)
+    assert after["check_in_replies_apart"] == len(turn_ids)
+    later = [entry for entry in replies if datetime.fromisoformat(entry["timestamp"]) >= minutes(5)]
+    assert after["replies"] == len(later) - len(turn_ids)
+    # The transcript's reader names only this change's check-in calls; read for any change, it names the other's too.
+    projects = tmp_path / "claude" / "projects"
+    mine = ht.check_in_turns(SESSION, minutes(5), minutes(30), change=("o/r", 5), home=projects)
+    every = ht.check_in_turns(SESSION, minutes(5), minutes(30), home=projects)
+    assert [turn["call_id"] for turn in mine["turns"]] == ["c1-0", "refused-0", "c2-0", "c3-0"]
+    assert [turn["call_id"] for turn in every["turns"]] == ["c1-0", "elsewhere-0", "refused-0", "c2-0", "c3-0"]
+
+
+def test_check_ins_whose_transcript_was_not_read_are_an_unknown_cost_not_a_zero(tmp_path, restored, monkeypatch):
+    fixture = route_fixture.Fixture(tmp_path)
+    try:
+        state, _builder, _restart, _replies = leased_fixture(fixture, tmp_path, monkeypatch)
+        (tmp_path / "claude" / "projects" / "slug" / f"{SESSION}.jsonl").unlink()
+        report = work._builder_route_report(state, route_fixture.RULES)
+    finally:
+        fixture.stop()
+    found = report["check_ins"]
+    assert len(found["entries"]) == 3 and found["status"] == "read"
+    assert found["cost"]["status"] == "unknown"
+    assert found["cost"]["reason"].startswith("the holder's transcript was not read: ")
+    assert "3 of 3 check-in(s) have no priced turn" in found["cost"]["reason"]
+    assert "the check-in turns' cost is unknown: the holder's transcript was not read" in found["rendered"]
+    assert "$0.00" not in found["rendered"]
+
+
+def test_a_check_in_with_no_priced_turn_leaves_the_total_unknown_and_no_check_ins_cost_a_priced_zero(tmp_path):
+    projects = tmp_path / "projects"
+    write_transcript(projects, [*waited("w0", minutes(1)), *check_in_turn(1, minutes(2), "w0-0")])
+    read = ht.check_in_turns(SESSION, minutes(0), minutes(10), change=("o/r", 5), home=projects)
+    rows = [{"kind": "check-in", "at": iso(minutes(2) + timedelta(seconds=2)), "dispatch": "d", "reading": "r"},
+            {"kind": "check-in", "at": iso(minutes(1)), "dispatch": "d", "reading": "r"}]
+    matched = route_report.matched_check_in_turns(rows, read["turns"])
+    assert [turn["call_id"] for turn in matched] == ["c1-0"]
+    found = route_report.check_ins(rows, turns=read, cost=change_cost.check_in_cost(matched))
+    assert [entry["turn"] is None for entry in found["entries"]] == [True, False]
+    assert found["cost"] == {"status": "unknown",
+                             "reason": "1 of 2 check-in(s) have no priced turn in the holder's transcript"}
+    # Every row matched and priced: the sum stands.
+    whole = route_report.check_ins(rows[:1], turns=read, cost=change_cost.check_in_cost(matched))
+    assert whole["cost"]["status"] == "priced" and whole["cost"]["turns"] == 1
+    none = route_report.check_ins([], turns={"status": "found", "turns": []}, cost=change_cost.check_in_cost([]))
+    assert none["cost"]["status"] == "priced" and Decimal(none["cost"]["amount"]) == 0
+
+
+def test_only_a_resume_with_its_reason_is_a_restart_not_a_send_back_or_catch_up():
+    launches = [
+        {"dispatch": "d", "launched_at": iso(minutes(0)), "completed_at": iso(minutes(5)),
+         "interruption_cause": "lease-lapsed", "lease": {"seconds": 60.0}},
+        {"dispatch": "s", "launched_at": iso(minutes(6)), "resume_of": "d"},
+        {"dispatch": "c", "launched_at": iso(minutes(7)), "resume_of": "d"},
+        {"dispatch": "r", "launched_at": iso(minutes(8)), "resume_of": "d", "resume_reason": "healthy"},
+        {"dispatch": "v", "launched_at": iso(minutes(9)), "resume_of": "r", "recovery_restart_reason": "no session"}]
+    found = route_report.check_ins([], launches=launches)
+    assert [(restart["dispatch"], restart["reason"]) for restart in found["restarts"]] == [
+        ("r", "healthy"), ("v", "no session")]
+    [stop] = found["stops"]
+    assert stop["restart"] == {"dispatch": "r", "at": iso(minutes(8)), "reason": "healthy"}
+    assert "no reason recorded" not in found["rendered"]
+
+
+def test_the_holders_restart_of_its_lapsed_builder_keeps_its_quiet(tmp_path):
+    """The lease rules direct the holder to restart a lapsed builder itself, in the turn its check-in starts."""
+    projects = tmp_path / "projects"
+    write_transcript(projects, [
+        heard(minutes(0)), *waited("w0", minutes(0) + timedelta(seconds=1)),
+        *check_in_turn(1, minutes(1), "w0-0", lease_call=RESTART),
+    ])
+    found = ht.handoff_quiet(SESSION, minutes(0), minutes(10), builder="b" * 32, change=("o/r", 5, 7),
+                             home=projects)
+    assert (found["status"], found["calls"], found["launches"], found["unprompted"]) == ("quiet", [], [], [])
+    assert [(call["kinds"], call["description"]) for call in found["restarts"]] == [(["restart"], RESTART)]
+    assert route_report._quiet(found)["reading"] == "holds"
+    # Negative control: the same turn running the stage with no reason to resume still acts on the change.
+    write_transcript(projects, [
+        heard(minutes(0)), *waited("w0", minutes(0) + timedelta(seconds=1)),
+        *check_in_turn(1, minutes(1), "w0-0", lease_call=RESTART.replace('--resume-reason "the floor passed" ', "")),
+    ])
+    acted = ht.handoff_quiet(SESSION, minutes(0), minutes(10), builder="b" * 32, change=("o/r", 5, 7),
+                             home=projects)
+    assert route_report._quiet(acted)["reading"] == "fails" and acted["restarts"] == []
 
 
 def test_a_builder_with_no_check_ins_lists_none_and_reads_no_transcript_for_them(tmp_path, restored, monkeypatch):
@@ -323,8 +434,14 @@ def test_the_holder_quiet_reading_counts_only_the_turn_nobody_prompted_across_th
     (RENEW, set()),
     (r'python -B lib/work.py lease end --reason run --repo o/r --issue 5', set()),
     (r'python -B lib/work.py --repo o/r lease hold --reason "run handoff later" --issue 5', set()),
+    # The restart of this change's stopped builder the lease rules direct is listed apart.
+    (r'python -B lib/work.py run handoff --resume-reason "lease lapsed" --repo o/r --issue 5', {"restart"}),
+    (r'python -B lib/work.py run handoff --repo=o/r --issue=5 --resume-reason=lapsed', {"restart"}),
     # Negative controls: a stage the holder runs still acts, whatever its reason says.
-    (r'python -B lib/work.py run handoff --resume-reason "lease lapsed" --repo o/r --issue 5', {"work-run"}),
+    (r'python -B lib/work.py run handoff --repo o/r --issue 5', {"work-run"}),
+    (r'python -B lib/work.py run handoff --ended-reason "resume-reason" --repo o/r --issue 5', {"work-run"}),
+    (r'python -B lib/work.py run handoff --resume-reason "lease lapsed" --repo o/r --issue 6', {"work-run"}),
+    (r'python -B lib/work.py run send-back --resume-reason x --repo o/r --issue 5', {"work-run"}),
     (r'python -B lib/work.py --repo o/r run check-in', {"work-run"}),
 ])
 def test_neither_check_in_nor_lease_is_the_holder_acting_and_a_run_still_is(command, kinds):
@@ -333,6 +450,9 @@ def test_neither_check_in_nor_lease_is_the_holder_acting_and_a_run_still_is(comm
 
 def test_only_the_entrances_check_in_command_is_a_check_in():
     assert ht._runs_check_in("Bash", {"command": CHECK_IN})
+    assert ht._runs_check_in("Bash", {"command": CHECK_IN}, ("O/R", 5))
+    assert not ht._runs_check_in("Bash", {"command": OTHER_CHECK_IN}, ("o/r", 5))
+    assert not ht._runs_check_in("Bash", {"command": "python -B lib/work.py check-in --issue 5"}, ("o/r", 5))
     assert not ht._runs_check_in("Bash", {"command": WAIT})
     assert not ht._runs_check_in("Bash", {"command": "python -B lib/work.py run handoff --resume-reason check-in"})
     assert not ht._runs_check_in("Read", {"command": CHECK_IN})
