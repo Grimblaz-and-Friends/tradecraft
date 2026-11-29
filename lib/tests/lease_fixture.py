@@ -578,12 +578,32 @@ def commands(holder: Path) -> dict[str, str]:
     def leased(action: str) -> str:
         # Quoted as `wait_command` quotes the others, so all six read alike in either shell.
         argv = ["python", "-B", str(plugin).rstrip("/\\") + "/lib/work.py", "lease", action, "--repo", REPO,
-                "--issue", str(ISSUE), "--root", str(holder)]
+                "--issue", str(ISSUE), "--root", str(holder), "--holder-session-id", HOLDER_SESSION]
         return " ".join(shlex.quote(part) for part in argv) + " --reason TEXT"
     return {"wait": builder_wait.wait_command(REPO, ISSUE, holder, plugin),
             "check-in": builder_wait.wait_command(REPO, ISSUE, holder, plugin, command="check-in"),
             **{f"lease {action}": leased(action) for action in lease.ACTIONS},
             "decision": builder_wait.wait_command(REPO, ISSUE, holder, plugin, command="")}
+
+
+def _ending(situation: str, plan: dict) -> str:
+    """How the situation's builder ends and what the decision then reads, at the time it ends."""
+    if situation == "lapse":
+        return (f"nobody renews its lease, so its launcher stops it {plan['lease_seconds']:g} seconds of awake time "
+                "after its start, and the decision then reads `stretch-stopped` with `lease-lapsed`")
+    if situation == "end":
+        return ("the stand-in works on until its holder runs `lease end`, which stops it within a minute, and the "
+                "decision then reads `stretch-stopped` with `lease-ended`")
+    if situation == "loop":
+        return (f"the stand-in works on for {plan['runs_seconds']:g} seconds; a lease held and not renewed lapses "
+                f"{plan['lease_seconds']:g} seconds of awake time after the last renewal or the start, and the "
+                "decision then reads `stretch-stopped` with `lease-lapsed`")
+    if situation == "pre-lease":
+        return (f"its launcher stops it at its fixed limit, {plan['limit_seconds']:g} seconds after its start, and "
+                "the decision then reads `stretch-stopped` with `builder-stopped`")
+    return (f"the stand-in runs {plan['runs_seconds']:g} seconds and then ends its turn successfully, posting no "
+            "readiness record, so the decision then reads `stretch-stopped` with `builder-stopped`, as it does for "
+            "a real builder that ended with no record")
 
 
 def _stop_earlier(folder: Path) -> None:
@@ -667,10 +687,7 @@ def start(situation: str, base: Path | None, lease_seconds: float | None, check_
                else f"a lease of {plan['lease_seconds']:g} seconds of awake time, check-ins every "
                     f"{plan['check_in_seconds']:g} seconds from its start")
     lines = [f"situation: {situation}: {SITUATIONS[situation]}",
-             f"builder: dispatch {launched['dispatch']}, under {figures}; the stand-in runs "
-             f"{plan['runs_seconds']:g} seconds and then ends its turn successfully, posting no readiness record, "
-             "so the decision then reads `stretch-stopped` with `builder-stopped`, as it does for a real builder "
-             "that ended with no record",
+             f"builder: dispatch {launched['dispatch']}, under {figures}; {_ending(situation, plan)}",
              f"folder: {folder} (its home, record store, holder checkout and recorded GitHub; nothing is written "
              "in the tree)",
              *([f"plugin: {LIB.parent}, a copy of the tree beside a stand-in manifest, since the tree has none"]

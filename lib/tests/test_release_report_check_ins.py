@@ -382,6 +382,17 @@ def test_a_refused_check_in_call_is_passed_over_and_an_unmatched_row_is_not_judg
     assert route_report.check_ins(None)["status"] == "unknown"
 
 
+def test_a_later_hold_on_a_state_already_asked_about_reads_held_not_a_second_ask():
+    rows = [{"kind": "check-in", "at": iso(minutes(1)), "dispatch": "d", "reading": "r"},
+            {"kind": "lease", "at": iso(minutes(2)), "dispatch": "d", "action": "hold", "reason": "loop: asked"},
+            {"kind": "check-in", "at": iso(minutes(3)), "dispatch": "d", "reading": "r"},
+            {"kind": "lease", "at": iso(minutes(4)), "dispatch": "d", "action": "hold", "reason": "loop: still asked"},
+            {"kind": "check-in", "at": iso(minutes(5)), "dispatch": "e", "reading": "r"},
+            {"kind": "lease", "at": iso(minutes(6)), "dispatch": "e", "action": "hold", "reason": "loop: asked"}]
+    found = route_report.check_ins(rows)
+    assert [entry["outcome"] for entry in found["entries"]] == ["asked", "held", "asked"]
+
+
 def test_an_ended_lease_is_listed_with_the_holders_reason_and_outcome():
     rows = [{"kind": "check-in", "at": iso(minutes(1)), "dispatch": "d", "reading": "r"},
             {"kind": "lease", "at": iso(minutes(2)), "dispatch": "d", "action": "end", "reason": "off the brief"},

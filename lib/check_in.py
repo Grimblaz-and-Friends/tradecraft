@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from lease import span as _lease_span
+
 # The reading's bound in bytes: enough for every round of a long-running change, short enough that a run of
 # check-ins adds little to the holder's conversation. A test holds it.
 LIMIT_BYTES = 4096
@@ -170,16 +172,19 @@ def compose(builder: dict, found: list[dict], floor: str, named: list[str]) -> s
     """
     ended = builder.get("ended")
     timing = ("stopped, so no lease is left to renew" if ended and builder.get("lease_seconds") else
-              f"lease renewed {builder.get('renewals') or 0} time(s), {_span(builder.get('awake_seconds_left'))} "
+              f"lease renewed {builder.get('renewals') or 0} time(s), "
+              f"{_lease_span(builder['awake_seconds_left']) if builder.get('awake_seconds_left') is not None else 'unread'} "
               "awake left" if builder.get("lease_seconds") else
               # A launch from before the lease keeps its fixed limit, so the reading names that in place of a lease.
               f"no lease: launched before the lease, under a fixed limit of {_span(builder.get('limit_seconds'))}")
     head = [f"check-in for {builder.get('work')}, builder {builder.get('dispatch')}",
-            *([f"ended: {_cut(ended)}"] if ended else []),
+            # The record's times are UTC, where the wait's lines open with local time, so the line says which.
+            *([f"ended: {_cut(ended)} (UTC)"] if ended else []),
             f"running {_span(builder.get('running_seconds'))} wall, {_span(builder.get('awake_seconds_run'))} awake; "
             f"{timing}; quiet {_span(builder.get('quiet_seconds'))}",
             _cut("last steps: " + ("; ".join(builder.get("last_steps") or []) or "none read"), 3 * NAMED_LIMIT)]
-    floor_line = f"floor at head {_short(builder.get('head'))}: {floor}"
+    floor_line = (f"floor at head {_short(builder.get('head'))}: {floor}" if builder.get("head") else
+                  f"floor: no pull request head to read yet: {floor}")
     body = []
     for check in found:
         body.append(f"{check['check']}: {len(check['rounds'])} round(s)")

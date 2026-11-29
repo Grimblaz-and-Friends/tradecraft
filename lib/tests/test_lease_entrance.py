@@ -155,7 +155,9 @@ def test_1045_a_check_in_reads_the_change_once_prints_its_reading_and_records_it
     out = capsys.readouterr().out
     assert len(calls) == 1
     assert out.startswith(f"check-in for o/r#5, builder {pointer['dispatch_id']}\n")
-    assert "lease renewed 0 time(s)" in out and "last steps: " in out and "floor at head " in out
+    assert "lease renewed 0 time(s)" in out and "last steps: " in out
+    # With no pull request yet, the floor line says there is no head to read rather than naming none.
+    assert "floor: no pull request head to read yet: " in out and "no head" not in out
     assert out.rstrip().endswith("names: nothing") and len(out.encode()) <= check_in.LIMIT_BYTES
     [row] = lease.rows(check_in_record())
     assert (row["kind"], row["dispatch"], row["reading"], row["names"]) == (
@@ -247,7 +249,7 @@ def test_1045_a_check_in_on_a_stopped_launch_says_how_it_ended():
     text = check_in.compose({"work": "o/r#5", "dispatch": "d" * 32, "lease_seconds": 7200, "awake_seconds_left": 40,
                              "ended": "2026-11-29T10:00:00Z: completed, interrupted, lease-ended (work off the brief)"},
                             [], "passing", [])
-    assert "\nended: 2026-11-29T10:00:00Z: completed, interrupted, lease-ended (work off the brief)\n" in text
+    assert "\nended: 2026-11-29T10:00:00Z: completed, interrupted, lease-ended (work off the brief) (UTC)\n" in text
     assert "stopped, so no lease is left to renew" in text and "awake left" not in text
 
 

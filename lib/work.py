@@ -6693,7 +6693,10 @@ BUILDER_ROUTE_ARTIFACT_DETAIL = ("the holder writes or revises the plan and post
 # says the agreed change is the wrong change, and a builder in a bad state go to the owner. Each stopped decision
 # names its way. Design: lib/DESIGN.md#the-builder-route
 HOLDER_RESTART_WAY = ("run handoff --resume-reason TEXT once the holder has read the builder's health and found it "
-                      "progressing; a builder in a bad state goes to the owner")
+                      "progressing, a commit pushed or a check reported since its last launch began; a builder in a "
+                      "bad state, or one that ended on its own with neither, goes to the owner with the reading and a "
+                      "recommendation, unless an earlier \"let it go on\" covers that state, which restarts it with "
+                      "that answer as its reason")
 OWNER_DIRECTION_WAY = ("run handoff --resume-reason TEXT carrying the owner's direction, once the owner gives it")
 SHAPE_WAY = "the owner's: a Shape stop goes to the owner, and the builder resumes on the owner's word"
 

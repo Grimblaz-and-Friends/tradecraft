@@ -451,6 +451,8 @@ def check_ins(rows: list | None, *, turns: dict | None = None, cost: dict | None
     matched = _matched_turns(readings, listed)
     figures = dict(zip((turn.get("call_id") for turn in matched if turn is not None), (cost or {}).get("turns") or ()))
     entries = []
+    # A dispatch's first hold is the check-in that asked; a later one keeps that ask and puts no second one.
+    held: set = set()
     for row, turn in zip(readings, matched):
         when = _at(row["at"])
         until = next((_at(other["at"]) for other in readings if other.get("dispatch") == row.get("dispatch")
@@ -462,12 +464,15 @@ def check_ins(rows: list | None, *, turns: dict | None = None, cost: dict | None
             "at": row["at"], "dispatch": row.get("dispatch"), "instalment": row.get("instalment"),
             "reading": row.get("reading"), "names": row.get("names"), "floor": row.get("floor"),
             "head": row.get("head"),
-            "outcome": CHECK_IN_OUTCOMES.get(taken[0].get("action"), str(taken[0].get("action"))) if taken else "none",
+            "outcome": ("held" if taken and taken[0].get("action") == "hold" and row.get("dispatch") in held else
+                        CHECK_IN_OUTCOMES.get(taken[0].get("action"), str(taken[0].get("action"))) if taken else "none"),
             "actions": [{key: action.get(key) for key in ("at", "action", "reason", "sequence")} for action in taken],
             "turn": None if turn is None else {key: turn.get(key) for key in (
                 "call_at", "call_id", "description", "reply_ids", "first_call", "cache", "cache_reason",
                 "compacted_before")} | {"cost": figures.get(turn.get("call_id"))},
             "missed_hour": missed, "missed_reason": why})
+        if taken and taken[0].get("action") == "hold":
+            held.add(row.get("dispatch"))
     launches = [launch for launch in launches or () if isinstance(launch, dict)]
     # A restart is the holder's resume of a stopped builder, which carries its reason; a send-back or catch-up
     # resume also names the launch it resumes, but is no restart.

@@ -222,6 +222,18 @@ class Follower:
         return value
 
 
+def span(seconds) -> str:
+    """A lease figure as the wait and the check-in both print it: seconds below ten minutes, so a fixture's short
+    lease still reads as time left, whole minutes above."""
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 600:
+        return f"{seconds // 60}m{seconds % 60:02d}s"
+    minutes = seconds // 60
+    return f"{minutes // 60}h{minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
+
+
 def change_root(repo: str, issue) -> Path:
     # Beside keep-warm's record, so a change's local records sit together.
     return Path.home() / ".tradecraft" / "changes" / Path(repo) / str(issue)

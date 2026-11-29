@@ -348,11 +348,7 @@ def _span(seconds) -> str:
     return f"{minutes // 60}h{minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
 
 
-def _lease_span(seconds) -> str:
-    # A fixture's lease of seconds still reads as time left, where whole minutes would round it away.
-    if seconds < 60:
-        return f"{int(seconds)}s"
-    return f"{int(seconds) // 60}m{int(seconds) % 60:02d}s" if seconds < 600 else _span(seconds)
+_lease_span = lease.span
 
 
 def status_line(work: str, values: dict) -> str:
@@ -488,7 +484,8 @@ class Waiter:
                                    "the wait ends without stopping it")
             due = self.check_in_due()
             if due is not None and now >= due:
-                return self._ended(f"a check-in is due: its schedule named {due.astimezone().strftime('%H:%M:%S')}; "
+                return self._ended(f"a check-in is due: its schedule named {due.astimezone().strftime('%H:%M:%S')} "
+                                   "local time; "
                                    "the wait ends and the builder runs on", "check-in")
             if due is not None:
                 bound = due if bound is None else min(bound, due)
