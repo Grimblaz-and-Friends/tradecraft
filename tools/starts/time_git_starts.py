@@ -10,11 +10,11 @@ STARTS, ROUNDS = 200, 7
 base = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_TRACE")}
 root = tempfile.mkdtemp(prefix="time-git-")
 repo = os.path.join(root, "repo")
-subprocess.run(["git", "init", "-q", repo], stdin=subprocess.DEVNULL, check=True)
+subprocess.run(["git", "init", "-q", repo], stdin=subprocess.DEVNULL, capture_output=True, check=True)
 with open(os.path.join(repo, "a.txt"), "w") as handle:
     handle.write("a\n")
-subprocess.run(["git", "-C", repo, "add", "a.txt"], stdin=subprocess.DEVNULL, check=True)
-subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a"], check=True)
+subprocess.run(["git", "-C", repo, "add", "a.txt"], stdin=subprocess.DEVNULL, capture_output=True, check=True)
+subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a"], stdin=subprocess.DEVNULL, capture_output=True, check=True)
 
 
 def arm_env(arm, round_number):
