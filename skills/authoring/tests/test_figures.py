@@ -13,12 +13,45 @@ import sys
 from pathlib import Path
 
 import pytest
+from lib.tests.program_starts import may_start
+
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "figures.py"
 
 spec = importlib.util.spec_from_file_location("authoring_figures", SCRIPT)
 figures = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(figures)
+
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_doc_missing_file_is_a_designed_refusal_not_a_traceback": 2,
+    "test_delta_normalizes_crlf_on_both_sides": 6,
+    "test_delta_counts_untracked_additions_and_deletions": 6,
+    "test_delta_suffix_filter_limits_both_sides": 6,
+    "test_delta_refuses_an_unknown_base_loudly": 5,
+    "test_delta_refuses_when_no_file_matches_on_either_side": 9,
+    "test_delta_counts_non_ascii_filenames_despite_quotepath": 7,
+    "test_delta_from_a_subdirectory_resolves_the_repo_root": 11,
+    "test_doc_without_budget_refuses": 2,
+    "test_delta_without_base_refuses": 2,
+    "test_base_without_delta_refuses": 2,
+    "test_suffix_without_delta_refuses": 2,
+    "test_no_figure_requested_refuses": 2,
+    "test_suite_figure_reports_passes": 1,
+    "test_suite_figure_does_not_hide_failures": 1,
+    "test_suite_figure_refuses_a_mistyped_test_path": 1,
+    "test_suite_figure_refuses_an_empty_collection": 1,
+    "test_markdown_carries_tree_command_and_basis": 7,
+    "test_stamped_command_reproduces_verbatim": 10,
+    "test_stamp_quotes_arguments_with_spaces": 10,
+    "test_json_mode_round_trips": 6,
+    "test_no_git_tree_is_said_not_faked": 3,
+    "test_cell_measures_the_body_and_not_the_frontmatter": 6,
+    "test_cell_reports_a_negative_headroom_rather_than_refusing": 3,
+    "test_frontmatterless_leaves_a_file_without_frontmatter_alone": 3,
+    "test_cell_refuses_without_a_budget_a_missing_file_and_a_doubled_measure": 12,
+    "test_delta_resolves_a_moving_base_to_a_sha": 16,
+}
 
 
 def run(cmd, cwd):
@@ -42,6 +75,7 @@ _SEED = None
 
 
 @pytest.fixture(scope="module", autouse=True)
+@may_start(4)
 def _seed_repository(tmp_path_factory):
     """Install the template `make_repo` copies. Autouse so the helper's callers
     keep their signatures."""

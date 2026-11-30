@@ -13,6 +13,16 @@ sys.path.insert(0, str(LIB))
 import run_lifecycle as lifecycle
 import work
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_978_first_line_is_the_window": 1,
+    "test_978_declared_cap_record": 1,
+    "test_978_a_launcher_past_its_cap_refuses_and_leaves_nothing": 1,
+    "test_978_a_launcher_called_directly_prints_its_window_first": 6,
+    "test_978_entrance_wait_follows_the_window": 1,
+    "test_978_a_failed_cleanup_after_the_cap_is_reported": 5,
+}
+
 
 def at(monkeypatch, value):
     clock = [float(value)]

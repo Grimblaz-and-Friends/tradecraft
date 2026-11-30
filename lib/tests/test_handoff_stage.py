@@ -20,6 +20,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import work  # noqa: E402
 from test_route import MECHANICAL, PLANNED, RULES, fixture, launch, route_marker  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_1011_a_relay_change_is_refused_route_is_relay_with_or_without_a_dispatch": 15,
+    "test_1011_a_plan_lane_with_no_settled_plan_is_refused": 14,
+    "test_1011_a_live_builder_refuses_another_handoff": 16,
+    "test_1011_a_spent_handoff_is_refused": 14,
+    "test_1011_a_limit_above_the_stretch_default_needs_an_override_reason": 13,
+    "test_1011_a_hand_started_builder_is_recorded_printed_and_ended": 41,
+    "test_1011_a_codex_machine_builder_is_started_by_hand": 39,
+    "test_1011_a_claude_builder_is_launched_detached_and_the_holder_waits_for_it": 42,
+    "test_1011_a_launcher_that_does_not_start_takes_the_tree_it_was_given_away": 51,
+    "test_1011_a_handoff_after_the_pull_request_opened_names_it_to_the_launcher": 40,
+    "test_1011_an_error_after_the_launcher_started_keeps_the_builders_tree": 41,
+    "test_1011_a_stopped_hand_started_builder_resumes_only_by_the_holders_reason": 42,
+    "test_the_holders_bare_remote_is_made_with_the_callers_git_locators_stripped": 14,
+    "test_a_mechanical_change_hands_off_without_a_plan_and_with_a_reader_per_row": 39,
+    "test_a_handoff_preview_prints_the_text_and_makes_nothing": 14,
+    "test_the_preview_is_the_text_the_handoff_then_hands_and_the_launch_plan_the_decision_names": 40,
+    "test_a_launched_stretch_records_the_source_that_chose_its_vendor": 41,
+    "test_a_resume_with_no_limit_prints_its_window_from_the_stopped_launchs_limit": 14,
+}
+
+
 HOLDER_SESSION = "holder-session"
 STUB = r'''
 import json, sys, time, uuid

@@ -12,6 +12,12 @@ sys.path.insert(0, str(LIB))
 import cloud_build as cloud  # noqa: E402
 import change_cost  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_only_the_tree_releases_the_local_tree_hold": 7,
+}
+
+
 REPO, PRACTICE = "Owner/product", "Grimblaz-and-Friends/tradecraft"
 INSTALLED, OLD_PIN = "1" * 40, "0" * 40
 TIP, AFTER, HOLDER = "a" * 40, "b" * 40, "c" * 40

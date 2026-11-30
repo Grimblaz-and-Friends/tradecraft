@@ -18,6 +18,14 @@ FIXTURES = ROOT / "lib/tests/fixtures"
 sys.path.insert(0, str(ROOT / "tools"))
 import connected_review_replay as replay  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_replay_uses_offline_base_policy_for_all_prompt_paths": 4,
+    "test_generated_padding_is_refused_before_launch": 20,
+    "test_ladder_verify_compares_a_legacy_ladders_runtime_through_its_revision": 5,
+    "test_ladder_verify_refuses_a_legacy_revision_it_cannot_read": 1,
+}
+
 
 HEAD = "a" * 40
 BASE = "b" * 40

@@ -9,6 +9,27 @@ LIB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LIB))
 import recipient_tree
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_adopter_tree_carries_committed_bytes_and_keeps_its_record_in_the_entrances_records": 53,
+    "test_repository_session_mode_carries_every_declared_surface": 34,
+    "test_unregistered_tree_can_pin_an_earlier_commit_and_validate_after_head_advances": 49,
+    "test_repository_session_refuses_each_missing_required_surface": 8,
+    "test_tree_refuses_export_omission_archive_transformation_and_leak": 28,
+    "test_tree_refuses_source_output_and_altered_metadata": 30,
+    "test_validation_refuses_an_extra_tracked_file_absent_from_manifest": 45,
+    "test_validation_refuses_untracked_and_ignored_entries": 42,
+    "test_a_repository_whose_git_converts_line_endings_still_builds_a_consumer_tree": 29,
+    "test_a_record_naming_another_tree_is_refused": 59,
+    "test_the_printed_record_path_validates_however_it_is_spelled": 62,
+    "test_a_tree_with_a_record_beside_it_is_refused_naming_the_file_and_the_rebuild": 32,
+    "test_a_sibling_trees_former_record_in_the_folder_refuses_both_build_and_use": 32,
+    "test_a_tree_is_not_built_beside_the_entrances_former_record": 47,
+    "test_a_job_fixture_and_a_second_tree_beside_a_tree_are_lawful": 74,
+    "test_a_tree_whose_folder_holds_the_records_or_inside_them_is_refused_before_building": 5,
+    "test_a_deleted_tree_can_be_rebuilt_at_its_path": 74,
+}
+
 
 def git(root, *arguments, check=True):
     return subprocess.run(

@@ -12,6 +12,19 @@ FIXTURE = Path(__file__).resolve().parent / "repair_fixture.py"
 sys.path.insert(0, str(LIB))
 
 import work  # noqa: E402
+from program_starts import may_start  # noqa: E402
+
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_make_leaves_an_empty_log_a_clean_tree_and_each_arms_history": 15,
+    "test_holder_returns_carry_the_second_check_on_a_reason_the_history_contradicts": 2,
+    "test_prompt_prints_the_entrances_own_composed_turn": 3,
+    "test_holder_arm_has_no_turn_and_no_verify": 2,
+    "test_verify_passes_a_run_that_matches_each_arm": 28,
+    "test_verify_reports_the_opposite_behaviour": 24,
+    "test_verify_reports_a_return_missing_a_revision_or_an_id": 32,
+}
+
 
 REPAIRS = ("a", "b", "d")
 
@@ -27,6 +40,7 @@ def git(product, *words):
 
 
 @pytest.fixture(scope="module")
+@may_start(63)
 def made(tmp_path_factory):
     folders = {}
     for arm in ("a", "b", "c", "d", "holder"):

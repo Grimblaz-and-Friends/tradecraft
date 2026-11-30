@@ -13,6 +13,24 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import seat_process as process
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_failed_vendor_spawn_does_not_report_a_launch": 1,
+    "test_successful_vendor_spawn_acknowledges_the_containment_owner": 1,
+    "test_worker_preserves_binary_streams_exit_status_and_missing_launch": 2,
+    "test_incremental_capture_checkpoints_while_stdin_blocks": 1,
+    "test_incremental_capture_drains_both_full_pipes": 1,
+    "test_completed_capture_keeps_unread_bytes_during_slow_recording": 1,
+    "test_a_window_moved_at_its_last_moment_is_read_before_the_launch_stops": 1,
+    "test_windows_empty_input_capture_never_starts_a_reader_thread": 1,
+    "test_detached_descendant_cannot_hold_timeout_drain_open": 1,
+    "test_setsid_descendant_is_dead_or_cleanup_is_explicitly_unproved": 1,
+    "test_contained_entrance_inherits_binary_streams_and_exit_status": 1,
+    "test_duplex_input_closes_on_eof_without_changing_capture": 1,
+    "test_duplex_blocked_writer_does_not_block_deadline_or_capture": 1,
+    "test_two_containments_run_side_by_side_leave_each_others_child_alone": 2,
+}
+
 
 def test_failed_vendor_spawn_does_not_report_a_launch(tmp_path):
     launched = []

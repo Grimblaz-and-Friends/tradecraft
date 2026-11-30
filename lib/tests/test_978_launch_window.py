@@ -18,6 +18,16 @@ import dispatch_implementer as implementer
 import run_lifecycle as lifecycle
 from test_dispatch_implementer import claude_job, job, record, seen_claude  # noqa: F401 - fixtures
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_978_slow_entrance_allots_the_limit": 33,
+    "test_978_codex_route_gets_the_whole_limit": 16,
+    "test_978_floor_ceiling_through_the_launcher": 33,
+    "test_978_declared_cap_through_the_launcher": 33,
+    "test_978_at_the_request_write_the_cap_must_cover_the_steps_to_the_spawn": 25,
+    "test_978_an_implementer_that_spawned_nothing_names_no_spawn": 15,
+}
+
 
 def metadata(args, seconds):
     args.lifecycle_input = args.dispatch.with_name("lifecycle.json")

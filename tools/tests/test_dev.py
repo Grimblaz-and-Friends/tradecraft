@@ -13,6 +13,15 @@ SPEC = importlib.util.spec_from_file_location("dev", Path(__file__).parents[1] /
 dev = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(dev)
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_real_environment_isolation_is_required": 1,
+    "test_environment_interpreter_must_belong_to_this_worktree": 1,
+    "test_existing_environment_can_be_selected_by_an_older_outer_python": 1,
+    "test_scratch_with_git_ancestry_is_refused": 6,
+    "test_external_scratch_keeps_real_fixtures_outside_git": 2,
+}
+
 
 def test_wrong_interpreter_reports_required_version(tmp_path):
     (tmp_path / ".python-version").write_text("0.0", encoding="utf-8")

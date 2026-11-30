@@ -12,6 +12,33 @@ sys.path.insert(0, str(LIB))
 import launch_bound
 import tree_write_guard as guard
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_hook_logs_helper_decisions_and_the_outcome_lists_them": 3,
+    "test_a_guard_that_allows_a_helper_copy_fails_its_self_test": 5,
+    "test_a_helpers_named_shell_worktree_holds_with_path_branch_and_tip": 17,
+    "test_relative_forms_and_a_named_base_hold": 18,
+    "test_a_named_branch_and_a_moved_copy_in_each_path_form_hold": 18,
+    "test_an_unnamed_copy_or_one_named_only_in_a_result_is_listed": 15,
+    "test_part_of_a_name_never_names": 6,
+    "test_the_default_branch_never_holds": 19,
+    "test_paths_inside_the_root_do_not_name_the_main_checkout": 15,
+    "test_only_the_root_copy_and_its_branch_are_the_runs_own": 19,
+    "test_an_independent_roots_own_repository_is_compared": 12,
+    "test_another_overlapping_runs_root_is_attributed": 17,
+    "test_finish_without_a_record_raises_on_a_refs_plan": 10,
+    "test_a_final_unterminated_line_is_skipped_and_counted": 6,
+    "test_an_unreadable_refs_item_is_uncompared": 10,
+    "test_a_root_outside_any_repository_is_not_a_repository": 1,
+    "test_a_german_git_still_reads_not_a_repository": 1,
+    "test_a_final_line_cut_inside_a_character_is_skipped": 6,
+    "test_a_quoted_or_escaped_relative_path_names_its_detached_copy": 14,
+    "test_a_remote_without_head_identifies_no_default_so_a_named_commit_holds": 16,
+    "test_a_branch_left_by_a_copy_added_and_removed_is_named_by_its_path": 17,
+    "test_984_ac1_one_comparison_reads_the_store_once": 13,
+}
+
+
 SESSION = "f3e5084f-7317-4d52-9d4f-fa0cdffc3775"
 OWN = "a" * 32
 

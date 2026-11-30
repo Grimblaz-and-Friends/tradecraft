@@ -16,6 +16,35 @@ from test_catch_up import SPEC, RULES, LAB_RULES, graph, registered, git, commit
 from test_catch_up import duplicate_member_conflict, invalid_version_stage, INVALID_VERSION_STAGES, masked_merge_results
 from test_work import AFFIRMED, ARTIFACT, WOULD, HOLDER, SESSION, state, dispatch_bundle
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_C1_C6_mixed_catch_up_then_composed_builder_lands": 220,
+    "test_C2_skipped_catch_up_and_cached_mergeable_still_owes_merge": 129,
+    "test_C3_composition_pins_new_base_after_catch_up": 221,
+    "test_C3_version_adjustment_uses_declared_file_change": 107,
+    "test_C4_clean_and_version_only_actual_inputs": 126,
+    "test_C5_probe_preserves_pending_local_progress_and_checkout": 149,
+    "test_C5_inability_refuses_before_launch_and_preserves_tree": 126,
+    "test_C5_initial_refusal_precedes_legacy_migration": 89,
+    "test_C5_fresh_preflight_refusal_precedes_root_creation_publication": 89,
+    "test_C5_preserves_existing_root_and_resume_lineage_refusals": 81,
+    "test_C3_base_ref_encoding_and_selected_transport": 139,
+    "test_C5_fresh_probe_uses_committed_destination_attributes": 155,
+    "test_C7_residual_version_member_is_in_actual_prompt": 130,
+    "test_C7_unsupported_version_shape_stays_in_composed_paths": 113,
+    "test_C7_clean_masked_merge_with_duplicate_member_is_in_actual_prompt": 146,
+    "test_C7_invalid_stage_document_is_in_actual_prompt": 123,
+    "test_C7_spaces_and_unicode_paths_are_exact": 176,
+    "test_C10_custom_dispatch_bytes_and_floor_skip_probe": 111,
+    "test_C10_declared_floor_refuses_unreadable_target_before_launch": 87,
+    "test_C10_undeclared_floor_keeps_no_base_prerequisite": 58,
+    "test_C11_legacy_recomposition_retains_final_obligation_and_sources": 192,
+    "test_C5_merge_obligation_follows_the_same_owing_answer": 165,
+    "test_C5_conflicted_shipped_deletion_counts_toward_owing": 127,
+    "test_C5_residual_version_conflict_reason_names_what_the_change_carried": 119,
+    "test_cloud_run_build_reaches_the_cloud_launcher_with_its_lineage_branch": 92,
+}
+
 
 @pytest.fixture
 def launch(registered, tmp_path, monkeypatch):

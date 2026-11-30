@@ -15,6 +15,12 @@ import proof
 import work
 import test_work as support
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_proof_publication_rechecks_resolved_base_tip": 22,
+}
+
+
 # The independent floor corpus starts after implementation has received its
 # terms. Governing-record admission has its own retained-launch integration tests.
 already_built_terms = support.already_built_terms

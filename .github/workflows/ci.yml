@@ -49,3 +49,6 @@ jobs:
         with:
           name: starts-${{ matrix.os }}-${{ github.sha }}
           path: ${{ runner.temp }}/starts
+      - name: Tests without the checker (temporary, removed before ready)
+        if: matrix.os == 'ubuntu-latest'
+        run: python -m pytest tools/tests skills lib/tests -q -n auto --dist loadfile

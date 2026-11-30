@@ -17,6 +17,11 @@ import run_lifecycle as lifecycle
 import work
 from test_work import AFFIRMED, ARTIFACT, PRODUCER, SHA, git, repository, state  # noqa: F401
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_978_use_consumer_started_by_the_entrance_gets_the_whole_limit": 62,
+}
+
 
 @contextmanager
 def slow_entrance(stage, limit, spent):

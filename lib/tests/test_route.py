@@ -16,6 +16,16 @@ sys.path.insert(0, str(LIB))
 import work  # noqa: E402
 import route_fixture  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_1011_the_relays_launches_are_refused_on_the_builder_route": 2,
+    "test_a_default_change_is_refused_a_build_and_told_the_relay_marker": 1,
+    "test_1011_proof_is_the_builders_on_the_builder_route": 2,
+    "test_1011_the_release_report_waits_for_a_ready_record_at_the_head": 5,
+    "test_a_builder_reads_and_settles_its_own_live_launchs_reach": 141,
+}
+
+
 PRODUCER = "producer"
 CONFIG = work.WorkConfig(marker_producers=frozenset({PRODUCER}))
 WORK = "o/r#5"

@@ -23,6 +23,29 @@ import run_lifecycle  # noqa: E402
 import work  # noqa: E402
 import test_work as tw  # noqa: E402  (a module alias, so pytest collects none of its tests here)
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_978_scale": 324,
+    "test_978_no_count_between_composition_and_launch": 52,
+    "test_978_scoped_report_equals_unscoped": 332,
+    "test_978_cap_cut_count": 49,
+    "test_978_timeout_says_time_ran_out_without_a_run_deadline": 65,
+    "test_978_no_launch_stages_refuse_at_the_cap_having_written_nothing": 28,
+    "test_978_a_no_launch_stage_counts_its_limit_from_its_own_work": 68,
+    "test_978_declared_cap_record_for_a_stage_that_launches_nobody": 68,
+    "test_978_cap_refusal": 28,
+    "test_978_declared_caps_for_held_and_launching_stages_reach_the_release_report": 68,
+    "test_978_write_in_flight_at_the_cap_through_run_build": 68,
+    "test_978_no_launch_stages": 68,
+    "test_978_declared_cap_record_for_each_stage_that_launches_nobody": 68,
+    "test_978_declared_cap_through_the_entrance_to_a_real_launcher": 238,
+    "test_978_a_worktree_add_that_outlasts_the_cap_leaves_no_orphan": 13,
+    "test_978_a_worktree_add_far_past_the_cap_is_still_removed": 13,
+    "test_978_a_refusal_removes_nothing_the_add_did_not_make": 10,
+    "test_978_a_refusal_during_registration_leaves_no_unregistered_worktree": 18,
+}
+
+
 REPO = "example/product"
 BASE = f"repos/{REPO}"
 BRANCH = "reach-change"

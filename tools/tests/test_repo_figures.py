@@ -8,6 +8,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import lint  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_default_wrapper_emits_only_suite_and_decision_log": 2,
+    "test_wrapper_delta_requires_and_uses_the_given_base": 81,
+}
+
 
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)

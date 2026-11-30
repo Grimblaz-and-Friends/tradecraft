@@ -23,6 +23,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import steward_watch as sw  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_hung_gh_is_killed_and_no_success_is_written": 1,
+    "test_a_failed_wake_still_reports_a_stale_cover": 1,
+    "test_the_wake_cli_prints_json_on_a_non_json_gh_answer": 1,
+}
+
+
 REPO = sw.LAB_REPO
 PAGE = 683
 ALERTS = 950

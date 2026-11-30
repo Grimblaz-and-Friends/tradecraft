@@ -16,6 +16,13 @@ import work
 from test_work import AFFIRMED, state
 from version_fixture import REPO, adopted_repository, fixture_state
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_978_refusal_split": 20,
+    "test_978_decide_split": 20,
+}
+
+
 PARTS = ("github", "removals", "markers", "launch_preparation", "vendor", "unattributed")
 D = 2.0
 

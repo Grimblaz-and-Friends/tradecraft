@@ -15,6 +15,15 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib"))
 import connected_review as cr  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_called_identity_is_the_workflow_commit_not_the_caller": 1,
+    "test_later_jobs_reject_a_changed_workflow_commit": 1,
+    "test_report_recovers_immutable_identity_after_prepare_failure_but_review_requires_it": 2,
+    "test_mutable_ref_movement_does_not_change_captured_execution_identity": 3,
+    "test_each_job_verifies_checkout_head_before_runtime": 1,
+}
+
 
 def _render_endpoint(node, assignments):
     if isinstance(node, ast.Name) and node.id in assignments:

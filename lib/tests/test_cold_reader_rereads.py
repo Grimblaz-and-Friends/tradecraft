@@ -18,6 +18,47 @@ import work  # noqa: E402
 from test_cold_reader import (BRANCH, Change, accept, commit, covered, git, mode, option,  # noqa: E402
                               recheck, run_stage)
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_a_removal_counts_the_line_just_before_and_just_after_it_wherever_it_falls": 10,
+    "test_an_added_line_counts_and_a_line_shown_only_as_context_does_not": 9,
+    "test_a_flag_on_an_added_line_stands_and_one_on_an_untouched_line_is_outside_the_change": 90,
+    "test_a_flag_names_an_added_line_by_its_number_or_its_hunk_but_not_by_its_context_alone": 78,
+    "test_a_document_gap_on_an_untouched_pointed_document_stands_in_a_first_reading_only": 124,
+    "test_a_fix_to_three_lines_of_a_long_file_orders_a_check_of_those_lines_and_the_standing_flags_alone": 133,
+    "test_a_fix_to_a_document_many_files_point_into_checks_its_fixed_lines_alone": 236,
+    "test_a_merge_from_the_base_that_alters_a_pointed_document_orders_no_reading": 73,
+    "test_lines_a_merge_from_the_base_brings_are_never_marked_and_a_flag_on_one_is_outside": 158,
+    "test_a_line_that_becomes_the_changes_by_keeping_its_side_in_a_merge_is_read": 145,
+    "test_a_new_flag_on_an_already_read_line_is_outside_the_change_and_routes_nothing": 134,
+    "test_a_reading_whose_only_new_flag_is_outside_the_change_closes_without_a_builder_turn": 117,
+    "test_an_accepted_flag_reaches_no_later_reading_and_its_restatement_is_outside": 129,
+    "test_answered_clears_an_earlier_flag_and_not_answered_stands_as_the_rereads_own_to_accept": 123,
+    "test_a_fix_check_is_ordered_after_every_fix_with_no_count_of_rounds": 438,
+    "test_a_standing_flag_with_no_commit_since_orders_a_fix_check_of_no_path_that_still_launches": 124,
+    "test_a_why_check_reads_the_whole_change_but_its_flags_stay_on_the_lines_gained_since": 140,
+    "test_a_fix_check_never_clears_a_cannot_tell": 106,
+    "test_the_release_report_lists_each_rereads_verdicts_new_flags_and_the_flags_outside_the_change": 170,
+    "test_an_acceptance_of_a_flag_outside_the_change_is_harmless_and_one_naming_no_flag_still_fails": 73,
+    "test_a_rereads_rule_on_what_may_be_flagged_is_the_rule_the_entrance_holds": 124,
+    "test_a_store_of_version_one_readings_gives_the_decision_it_gave_before": 64,
+    "test_a_change_in_flight_whose_latest_reading_is_version_one_is_ordered_a_fix_check": 96,
+    "test_a_version_one_reading_whose_head_is_gone_keeps_its_flags_and_has_its_files_read_again": 75,
+    "test_a_builders_reread_is_recomposed_from_its_record_and_the_source": 148,
+    "test_the_driver_names_its_situations": 1,
+    "test_each_situation_prints_its_reading_tree_and_instructions_and_writes_nothing_in_the_tree": 138,
+    "test_the_drivers_isolation_refuses_every_socket": 1,
+    "test_the_drivers_isolation_clears_the_git_locations_every_git_call_inherits": 1,
+    "test_judge_prints_what_the_entrance_makes_of_a_first_readings_account": 67,
+    "test_the_reread_situations_later_commit_settles_one_point_and_leaves_the_other": 227,
+    "test_judge_refuses_an_account_in_the_wrong_form_and_says_why": 137,
+    "test_a_builders_record_owes_no_entry_for_a_flag_outside_the_change": 151,
+    "test_a_fix_check_for_a_document_gap_alone_carries_the_document_it_judges": 107,
+    "test_a_rename_after_its_last_reading_gains_no_line_when_a_later_reading_read_nothing_of_it": 130,
+    "test_a_deleted_empty_file_is_the_changes_whole": 38,
+}
+
+
 EM = cold_reader.EM_DASH
 DOCUMENT = "# Design\n\n## S\n\nIn force: [D1](../decisions/D1.md).\n"
 STANDARD = "STANDARD TEXT"

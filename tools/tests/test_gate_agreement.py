@@ -29,6 +29,13 @@ sys.path.insert(0, str(ROOT / "lib" / "tests"))
 import route_fixture  # noqa: E402
 import work  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_the_copied_gate_passes_the_proof_the_entrance_composed": 92,
+    "test_the_shared_use_report_cases_read_at_the_copied_gate_as_expected": 82,
+}
+
+
 REPO, ISSUE, NUMBER, PRODUCER = route_fixture.REPO, route_fixture.ISSUE, 7, route_fixture.PRODUCER
 OBSERVED = route_fixture.START + timedelta(days=1)
 POLICY, CONFIG = ".github/change-proof.json", ".tradecraft/work.json"

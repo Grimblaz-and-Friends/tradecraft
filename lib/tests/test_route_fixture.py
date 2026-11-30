@@ -16,6 +16,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import route_fixture  # noqa: E402
 import work  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_list_names_every_scenario": 1,
+    "test_each_scenario_prints_the_decision_it_names": 75,
+    "test_each_moment_of_a_change_prints_the_step_the_entrance_gives_it": 50,
+    "test_the_handoff_carries_the_brief_the_plan_and_the_floor_command": 3,
+    "test_the_handoff_decision_names_the_builder_its_printed_text_is_for": 3,
+    "test_a_builders_proof_posted_while_its_launch_runs_stays_current_after_it_ends": 46,
+    "test_the_mechanical_handoff_carries_a_row_reader_per_row_and_no_plan": 3,
+    "test_mechanical_applies_only_to_the_handoff_scenarios": 1,
+    "test_a_decision_flagged_with_an_unlisted_builder_reason_fails_the_run": 3,
+}
+
+
 STAGES = {"handoff-due": "handoff", "handoff": "handoff", "with-builder": "with-builder",
           "stretch-stopped": "stretch-stopped", "cannot-launch": "stretch-stopped",
           "final-pass": "final-pass", "ready-reported": "final-pass", "catch-up": "catch-up",

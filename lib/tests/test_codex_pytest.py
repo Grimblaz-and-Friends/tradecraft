@@ -10,6 +10,11 @@ LIB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LIB))
 from codex_pytest import pytest_addopts_override
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_env_override_keeps_cache_options_registered_without_writing_cache": 1,
+}
+
 
 @pytest.mark.parametrize("inherited", [
     None, "", "-q", '-k "passing or policy" --basetemp="C:\\test roots\\run"',

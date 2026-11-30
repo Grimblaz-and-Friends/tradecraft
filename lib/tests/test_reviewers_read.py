@@ -12,6 +12,19 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import reviewers_read as rr
+from program_starts import may_start  # noqa: E402
+
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_numstat_counts_the_files_and_lines_git_counts_between_two_heads": 2,
+    "test_reviewers_who_read_the_merged_head_read_nothing_changed_after": 1,
+    "test_a_commit_missing_from_the_objects_is_unknown_naming_it": 5,
+    "test_the_branch_commits_list_its_own_line_and_mark_the_catch_up_merge": 7,
+    "test_a_rewritten_history_leaves_the_commits_unknown": 9,
+    "test_a_catch_up_merge_is_never_counted_as_a_fix": 6,
+    "test_a_merge_carrying_a_change_of_its_own_is_a_fix_not_a_base_merge": 24,
+    "test_a_base_git_cannot_place_leaves_the_commits_unknown_not_a_fix": 5,
+}
 
 
 DAY = "2026-11-20T"
@@ -41,6 +54,7 @@ def commit(repo, message, clock):
 
 
 @pytest.fixture(scope="module")
+@may_start(19)
 def history(tmp_path_factory):
     """main: A, then D (a base change). The branch: B (the ready head), C (a fix), E (a catch-up merge of main)."""
     repo = tmp_path_factory.mktemp("history")
@@ -84,6 +98,7 @@ def ready_on(head):
 
 
 @pytest.fixture(scope="module")
+@may_start(7)
 def baseline(history):
     """The ready head's commits and numstat up to the merged head, read once for every section built from them."""
     repo, shas = history

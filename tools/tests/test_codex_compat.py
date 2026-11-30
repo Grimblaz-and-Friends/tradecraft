@@ -12,6 +12,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_codex_compat as compat  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_nested_session_timeout_is_a_named_failure": 2,
+    "test_nested_session_success_pins_completion_and_timeout_scope": 2,
+    "test_semantic_failure_is_retained_and_not_published": 2,
+    "test_execution_failure_with_a_bad_answer_keeps_the_execution_reason": 2,
+    "test_publication_failure_is_recorded_before_the_probe_raises": 2,
+}
+
 
 def _executable(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)

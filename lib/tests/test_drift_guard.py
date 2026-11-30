@@ -18,6 +18,12 @@ import handoff  # noqa: E402
 import route_fixture  # noqa: E402
 import work  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_a_listed_reason_removed_from_the_list_is_flagged_when_a_scenario_returns_it": 6,
+}
+
+
 BUILDER = {"dispatch": "0123456789abcdef0123456789abcdef", "session": "builder-session", "identity": "checked"}
 
 

@@ -11,6 +11,12 @@ LIB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LIB))
 import holder_tree_guard as guard
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_git_helper_probe_and_guarded_negative_control": 16,
+    "test_configured_hook_process_denies_without_changing_revision_or_status": 6,
+}
+
 
 @pytest.fixture
 def roots(tmp_path):

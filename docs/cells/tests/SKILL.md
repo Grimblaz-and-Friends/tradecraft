@@ -1,0 +1,59 @@
+---
+name: tests
+description: How a test in this repository declares the programs it may start, what the start checker counts, how to read its failures, and how the ceiling's record changes. Use when writing or changing a test or a fixture that starts a program, when the checker fails a test or the declared total, when recording what tests start, or when a change raises or lowers the ceiling; not for the rules a test must meet, which AGENTS.md carries, and not for the landing procedure.
+---
+
+# tests
+
+**Purpose:** carry the procedure behind the rules on tests in `AGENTS.md`, so a session about to declare what a test starts, or answering the checker, does it the way the checker reads it. **Audience:** any session here writing a test or a fixture that starts a program, reading a start failure, or changing the ceiling's record. **Success:** a session that has read this declares a test the checker accepts, can say from a failure what it must change, and records a change to the total that the checker finds lawful.
+
+The rules themselves are the five under "Tests" in `AGENTS.md`; this cell does not restate them.
+
+## Declaring a test
+
+- **A label.** `@pytest.mark.starts(n)` says "this test may start up to n programs", n a positive whole number. It goes on a test function, on a class, or on one case through `pytest.param(..., marks=pytest.mark.starts(n))`.
+- **A file's table.** One module-level `PROGRAM_STARTS = {"test_name": n, "TestClass::test_name": n}` names each test it covers, by its name and its class's joined by `::`. Every parametrised case of a test counts at the test's figure. A label on the test wins over its file's entry.
+- **Nothing covers a whole file without naming its tests.** A module-level `pytestmark = pytest.mark.starts(...)` is refused, so a new test in a declared file starts at none.
+- **A test nothing names declares none**, so a test that starts nothing needs nothing.
+- **A fixture wider than one test** (class, module, package or session scope) declares with `may_start(n)` from `lib/tests/program_starts.py`, placed beneath `@pytest.fixture`. Its starts during setup and teardown are charged to it, not to whichever test asked for it first, and it counts once in the total. A function-scoped fixture's starts are the test's.
+- **Declare the larger of what the test starts on CI's Windows job, CI's Ubuntu job and locally**, because git launched through `lib/seat_process.py`'s `run_process` is two processes on Windows, where a Python worker starts it, and one on POSIX.
+
+## What counts as a start
+
+From the start of a test's setup to the end of its teardown, the checker counts every program the test's own process starts (the `subprocess.Popen` and `os.system` audit events), plus every git process a launched program ran, read from git's own trace2 output: the checker points `GIT_TRACE2_EVENT` at a folder of the test's own. A git the test's process started itself counts once.
+
+The count does not see a program other than git started by a launched program; git run under an environment that drops `GIT_*` names (today `lib/connected_review.py`'s `generated_paths` and that module's allowlisted environments) or that carries an older test's folder; or a process still starting after the test ended. #1021's validation counts every process in a test's process tree with a different instrument; this checker does not stand in for it.
+
+## Running with the checker
+
+`python tools/dev.py test` (by default the three folders `tools/tests`, `skills` and `lib/tests`, in parallel), `python tools/dev.py test <paths and arguments>` and `python tools/dev.py check` (lint first) load the checker, and CI loads it the same way, with `-p tools.starts.checker`. A bare `python -m pytest ...` loads none of it, and the labels are then inert, which is what an adopter's run from an installed copy does.
+
+Every run with the checker prints `program starts: declared total N, ceiling M` and whether that was the whole suite or part of it.
+
+## What a failure means
+
+- **A test or a wider fixture started more than it declares.** The test fails at teardown, saying how many it started and how many it declares.
+- **The declared total does not equal the ceiling.** When a run collects the three folders with nothing deselected or ignored, the declared total, every collected test's number plus each used wider fixture's once, must equal the ceiling. Above it is growth; below it, a change lowered the total without lowering the ceiling. On either, no test runs, and the message gives the total, the ceiling and the difference. A run of part of the suite never fails for the total.
+- **An unlawful record.** On a whole run, a change file the checker cannot accept is named with what is wrong with it, and no test runs.
+
+For a test over its declaration, or a total above the ceiling, the message gives two branches. A change on the earlier-briefed list declares what its tests start and records a raise for its issue. Any other change meets rule 1: it proves the rule from values so the test starts nothing, or shows the program's answer is what is being proven, declares it and stays within the ceiling; or it carries the owner's word. For a total below the ceiling, every change records the lowering.
+
+## The ceiling's record
+
+The record lives in `tools/starts/ceiling/`. `start.json` holds the starting figure, the earlier-briefed list (`earlier_briefed`) and the three whole-run folders. Each later change to the total is its own small JSON file, one for each pull request, named for its issue and what it does, such as `1234-merge-the-git-fixtures.json`:
+
+```json
+{"issue": 1234, "amount": -12, "reason": "the merge cases read values, not repositories"}
+```
+
+The ceiling is the starting figure plus every amount. Separate files keep two pull requests from colliding over one number.
+
+- **A lowering** (a negative amount) needs only its reason.
+- **A raise** is lawful only when its issue is on the earlier-briefed list, or when the file carries `"owner_word": {"quote": "...", "time": "...", "where": "..."}`, quoting the owner's word with when and where he gave it.
+- **A pull request that lowers the total lowers the ceiling by the same amount in the same pull request**, because the whole-run check fails a total below the ceiling as it fails one above.
+
+**The earlier-briefed list.** A tradecraft change whose brief the owner affirmed before the checker merged adds its tests the present way, declaring what they start and raising the ceiling by exactly what each of its pull requests adds, recording its issue. The list is `earlier_briefed` in `tools/starts/ceiling/start.json`, and held #981 and #1045 when the checker landed.
+
+## Recording what tests start
+
+Set `TRADECRAFT_RECORD_STARTS` to a folder. The run then fails nothing for starts, the total or the record, and each worker writes into that folder one JSON line per test (`kind: test`, `id`, `key`, `file`, `starts`) and one per wider fixture's setup and teardown (`kind: fixture`, `id`, `starts`); a fixture's teardown line carries its setup's starts too. Record each place a test runs, CI's Windows job, CI's Ubuntu job and the owner's machine, and declare the largest figure. Raw recordings are never committed; the pull request gives their summary.

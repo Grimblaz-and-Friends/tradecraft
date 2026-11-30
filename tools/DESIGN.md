@@ -30,3 +30,30 @@ Nothing here ships. Each section names the decisions in force behind its code by
 - A refusal that comes after a write in the same command, a GitHub failure included, names every write already made, so the Steward knows what reached GitHub.
 
 **Decisions in force:** [D-967](../docs/architecture/decisions/D-967-2026-11-07-the-standing-page-in-parts.md); [D-691](../docs/architecture/decisions/D-691-2026-09-21-steward-and-cross-session-intake.md), which keeps #683 as the standing page the tool defaults to.
+
+## The start checker
+
+**What it does now.** `tools/starts/checker.py` is a pytest plugin that holds each test to the number of programs it declares it may start, and a whole run's declared total to the ceiling in `tools/starts/ceiling/`. The rules it serves are the five under "Tests" in `AGENTS.md`; the procedure a session follows is `docs/cells/tests/SKILL.md`.
+
+- **Declarations.** A test declares with the `starts(n)` label on its function, its class or one `pytest.param` case, or by name in its file's module-level `PROGRAM_STARTS` table, keyed `name` or `Class::name`; the label wins over the table, a label on a whole file is refused, and a test nothing names declares none. A fixture wider than one test declares with `may_start(n)` from `lib/tests/program_starts.py`, which sets an attribute on the fixture's function that the checker reads by name.
+- **Counting.** An audit hook counts every `subprocess.Popen` and `os.system` event in the test's process. For each test, and for each setup or teardown of a wider fixture, the checker opens a window with its own trace folder and points `GIT_TRACE2_EVENT` at it, so every git a launched program runs leaves one trace file there; a git the test's process started itself with that folder is subtracted once, since the hook already counted it. A wider fixture's window is its own, so its starts are never charged to the test that set it up. A pytest session run inside a test adds its starts to that test.
+- **The per-test check.** At teardown a test that started more than it declares fails, as does one whose wider fixture started more than the fixture declares; the message says how many were started and declared and gives the two branches the cell names.
+- **The declared total.** At collection the checker adds every collected test's declaration and each used wider fixture's once. When the run's arguments are exactly the three whole-run folders `start.json` names and nothing was deselected or ignored, the total must equal the ceiling, which is `start.json`'s starting figure plus the amount of every other file in the folder; a change file that breaks the raise rules is reported instead. On any of these the checker deselects every test, prints the message and fails the run. Every run prints the total, the ceiling and whether it was the whole suite.
+- **Recording.** With `TRADECRAFT_RECORD_STARTS` set, nothing fails for starts, the total or the record, and each worker appends one JSON line per test and per wider fixture's setup and teardown to a file of its own in that folder.
+- **Loading.** `tools/dev.py` and CI pass `-p tools.starts.checker`; nothing else loads it. The root `conftest.py` and `lib/tests/conftest.py` both register the `starts` label.
+
+**Why.**
+
+- The rules live in `AGENTS.md` because it is the only text every session here receives; the procedure lives in a repo-only cell because it is longer and only a session about to declare a test needs it.
+- A declaration is a number, because the checker compares a count against it and the total adds them.
+- A wider fixture declares for itself, so what a test is charged does not depend on which test happened to run first and set the fixture up.
+- A file's table names its tests, so a new test that starts nothing adds nothing; a label on each of thousands of tests would collide with every change in flight.
+- The total is read from declarations rather than measured, so it is the same on every machine and no timing or skip can turn it red, while each run still checks each test against its own declaration.
+- A whole run holds the total equal to the ceiling, not only under it, because that makes "a raise larger than what was added fails" and "the ceiling equals the total on `main` after each merge" mechanical without reading another commit.
+- Each change to the ceiling is its own file, one per pull request, so pull requests in flight together never collide over one number; a raise on the owner's word is a file that quotes him, so the word stays with the number it allowed.
+- The whole-run check deselects every test at collection, so a wrong ceiling costs seconds rather than a suite; it works under xdist because every worker collects the whole suite and reaches the same total.
+- The checker loads only through `-p` from the repository's own commands, so nothing shipped names it and a run from an installed copy finds the labels inert.
+- The label is registered in both the root `conftest.py` and `lib/tests/conftest.py`, so neither a whole run nor a run of one shipped test file warns about an unknown mark without the checker.
+- Git's trace2 counts the gits a launched program runs, rather than a walk of the process tree, because it behaves the same on both platforms and needs no extra dependency; the cost is that a launched program's children other than git go unseen.
+
+**Decisions in force:** [D-1055](../docs/architecture/decisions/D-1055-2026-11-29-tests-declare-the-programs-they-start.md).

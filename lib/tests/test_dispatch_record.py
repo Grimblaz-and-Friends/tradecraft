@@ -11,6 +11,11 @@ sys.path.insert(0, str(LIB))
 import dispatch_record as records
 from test_cold_draft import DRAFT, draft_get
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_native_begin_finish_and_attachment_survive_source_removal": 2,
+}
+
 
 @pytest.fixture(autouse=True)
 def cold_source_get(monkeypatch):

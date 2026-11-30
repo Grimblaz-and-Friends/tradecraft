@@ -12,6 +12,13 @@ import dispatch_lifecycle as capture
 import dispatch_record as records
 import run_lifecycle as lifecycle
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_git_progress_uses_content": 14,
+    "test_unreadable_snapshot_is_unknown": 1,
+    "test_slow_preflight_probe_stops_its_tree_within_the_caller_limit": 1,
+}
+
 
 @pytest.fixture(autouse=True)
 def functional_snapshot_allowance(monkeypatch):

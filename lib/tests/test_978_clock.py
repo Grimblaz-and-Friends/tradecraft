@@ -12,6 +12,13 @@ LIB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LIB))
 import preflight
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_978_clock_starts_at_the_call": 1,
+    "test_978_process_started_is_this_process_on_the_monotonic_clock": 1,
+}
+
+
 # The interpreter's start-up is held this long before any of the launcher's code runs.
 STARTUP_DELAY = 2
 

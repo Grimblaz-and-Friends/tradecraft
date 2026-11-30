@@ -201,7 +201,7 @@ def _listed(record):
     return ", ".join(f"#{issue}" for issue in record.earlier_briefed) or "none"
 
 
-def test_message(started, declared, record, record_folder, subject="This test"):
+def per_test_message(started, declared, record, record_folder, subject="This test"):
     said = "declares none" if declared is None else f"declares {declared}"
     return (
         f"{subject} started {started} program(s) and {said}.\n"
@@ -210,8 +210,8 @@ def test_message(started, declared, record, record_folder, subject="This test"):
         f"{_shown(record_folder)}/{START_FILE}): declare the number this test starts, and record a raise"
         f" for your issue, as {PROCEDURE} says.\n"
         "- Any other change meets rule 1: prove the rule from values so the test starts nothing, or, where"
-        " the program's answer is the thing being proven, declare it and keep the declared total within"
-        f" the ceiling, as {PROCEDURE} says.")
+        " the program's answer is the thing being proven, declare it and fit it under the ceiling, or carry"
+        f" the owner's word for a raise, as {PROCEDURE} says.")
 
 
 def total_message(total, record, record_folder):
@@ -227,7 +227,7 @@ def total_message(total, record, record_folder):
             f"- If your change is on the earlier-briefed list ({_listed(record)}, in {where}/{START_FILE}):"
             f" record a raise of exactly {difference} for your issue in a new file in {where}, as"
             f" {PROCEDURE} says.\n"
-            "- Any other change meets rule 1 and brings the total back within the ceiling, or carries the"
+            "- Any other change meets rule 1 and brings the total back to the ceiling, or carries the"
             f" owner's word, quoted with its time and place, in its own file in {where}, as {PROCEDURE} says.")
     return head + (
         f"- Every change: record the lowering, a new file in {where} with an amount of -{difference}"
@@ -424,9 +424,9 @@ class StartChecker:
         self._charge(fixturedef, _close(window), fresh=False)
 
     def _charge(self, fixturedef, count, fresh):
-        state = self.fixtures.setdefault(id(fixturedef), {"count": 0, "window": None})
+        state = self.fixtures.setdefault(id(fixturedef), {"count": 0, "window": None, "reported": False})
         if fresh:
-            state["count"] = 0
+            state["count"], state["reported"] = 0, False
         state["count"] += count
         name = _fixture_name(fixturedef)
         if self.recording:
@@ -437,8 +437,10 @@ class StartChecker:
         except Unlawful as exc:
             self._pend(str(exc))
             return
-        if state["count"] > (limit or 0):
-            self._pend(test_message(state["count"], limit, read_record(self.record_folder),
+        if state["count"] > (limit or 0) and not state["reported"]:
+            # One overrun is reported once, to the test running when it happened.
+            state["reported"] = True
+            self._pend(per_test_message(state["count"], limit, read_record(self.record_folder),
                                     self.record_folder, subject=f"The fixture {name}"))
 
     def _pend(self, message):
@@ -461,7 +463,7 @@ class StartChecker:
         if item.nodeid in self.unlawful:
             problems.insert(0, self.unlawful[item.nodeid])
         elif started > (limit or 0):
-            problems.insert(0, test_message(started, limit, read_record(self.record_folder),
+            problems.insert(0, per_test_message(started, limit, read_record(self.record_folder),
                                             self.record_folder))
         if problems:
             report.outcome = "failed"

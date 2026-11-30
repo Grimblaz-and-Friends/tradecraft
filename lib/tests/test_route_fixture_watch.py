@@ -21,6 +21,7 @@ import builder_wait  # noqa: E402
 import work  # noqa: E402
 import route_fixture  # noqa: E402
 import stand_in_builder  # noqa: E402
+from program_starts import may_start  # noqa: E402
 
 WATCH = sorted(name for name in route_fixture.SCENARIOS if name.startswith("watch-"))
 ENDS = {"watch-ready": "the builder's run ended: completed, success",
@@ -31,6 +32,7 @@ ENDS = {"watch-ready": "the builder's run ended: completed, success",
 
 
 @pytest.fixture(scope="module")
+@may_start(21)
 def runs(tmp_path_factory):
     """Each scenario's output, from lib/ alone copied outside every registered worktree, as the use session's
     declared tree holds it: inside one, the fixture's holder folder sits in that worktree's repository, and the
