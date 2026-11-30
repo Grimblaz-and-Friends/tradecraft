@@ -323,13 +323,15 @@ def _check_entry(check: dict, block: list[str]) -> tuple[list[str], str | None]:
     if stage == "cold-reader":
         # The entrance matches the account line for line, so a quoted copy would not be found.
         return block, (
-            "Post the reading's `open`: a comment whose first line is `<!-- tradecraft:cold-reading:v1 "
-            "head=SHA status=open staffing_status=STATUS same_vendor_reason=REASON -->`, with the "
-            "reading's head and its report's staffing, `same_vendor_reason` only where that staffing is "
-            "`degraded` and then the report's reason. Paste the report's account whole, as plain lines, "
-            "not as a blockquote: the entrance matches the account line for line. Then write your review "
+            "A first reading has two readers and posts a report for each; a later reading has one. Post one "
+            "`open` per reader report, in seat order, each a comment whose first line is "
+            "`<!-- tradecraft:cold-reading:v1 head=SHA status=open staffing_status=STATUS same_vendor_reason=REASON "
+            "-->`, with the reading's head and that report's staffing, `same_vendor_reason` only where that "
+            "staffing is `degraded` and then the report's reason, and whose next line names its reader. Paste "
+            "each report's account whole, as plain lines, not as a blockquote: the entrance matches the account "
+            "line for line. Then write your review of that account "
             "under \"Holder's review against the brief\" with an `Accepted: path:lines " + DASH + " KIND "
-            + DASH + " reason` line for each flag you decline. After repairs run the reader again. Once "
+            + DASH + " reason` line for each of its flags you decline. After repairs run the reader again. Once "
             "nothing stands, post the same marker with `status=clean` and your head. The entrance holds "
             "`run proof` until a `clean` stands at your head.")
     return block, None

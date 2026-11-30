@@ -418,7 +418,7 @@ def test_shipped_rate_card_prices_recorded_claude_classes_and_floors_an_unrated_
     assert {row["model"] for row in rates} == {
         "claude-fable-5-1", "claude-opus-5", "claude-opus-5-5", "claude-fable-5-2",
         "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-4-5-20251001", "claude-haiku-5-5",
-        "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-6.1-sol",
+        "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-6.1-sol", "gpt-6.2-sol",
     }
     assert all(row["currency"] == "USD" and row["per_tokens"] == 1_000_000 for row in rates)
     recorded = usage(
@@ -951,7 +951,7 @@ def test_card_transcription_matches_the_retained_price_observations():
     expected = {
         "gpt-6-astra": (10, 1, 12.5, 50), "gpt-6-sol": (2, .2, 2.5, 10),
         "gpt-6-luna": (.1, .01, .125, .5), "gpt-5.6-sol": (4, .4, 5, 20),
-        "gpt-6.1-sol": (2, .1, 2.5, 10), "claude-fable-5-1": (10, .25, 20, 50),
+        "gpt-6.1-sol": (2, .1, 2.5, 10), "gpt-6.2-sol": (2, .1, 2.5, 10), "claude-fable-5-1": (10, .25, 20, 50),
         "claude-opus-5": (5, .5, 10, 25), "claude-opus-5-5": (4, .2, 8, 20),
         "claude-fable-5-2": (8, .2, 16, 40), "claude-sonnet-5-5": (2, .1, 4, 10),
         "claude-sonnet-5": (2, .2, 4, 10), "claude-haiku-4-5-20251001": (1, .1, 2, 5),
@@ -963,7 +963,8 @@ def test_card_transcription_matches_the_retained_price_observations():
         assert tuple(row["classes"][name] for name in classes) == expected[row["model"]]
         assert "backfilled" in row["applicability_basis"]
         if row["vendor"] == "codex":
-            assert row["retrieved_at"] == ("2026-09-29" if row["model"] == "gpt-6.1-sol" else "2026-09-28")
+            assert row["retrieved_at"] == {"gpt-6.1-sol": "2026-09-29", "gpt-6.2-sol": "2026-11-29"}.get(
+                row["model"], "2026-09-28")
             assert "issuecomment-" in row["retrieval_record"]
         else:
             assert row["retrieved_at"].startswith("2026-11-12" if "retrieval_record" in row else "2026-10-01")
@@ -2536,3 +2537,15 @@ def test_route_comparison_knows_every_order_the_release_report_names():
              for count in (0, 1)}
     named.add(reviewers_read.order_of({"cold_readings_before": {"status": "unknown", "reason": "x"}})["order"])
     assert named == set(cost.ROUTE_ORDERS)
+
+
+def test_a_run_on_the_current_codex_default_is_priced_from_its_own_row():
+    rates = cost.load_rates(LIB / "rates.json")
+    row = next(rate for rate in rates if rate["model"] == "gpt-6.2-sol")
+    assert (row["source_url"], row["retrieved_at"]) == ("https://developers.openai.com/api/docs/pricing", "2026-11-29")
+    assert row["retrieval_record"].endswith("issues/981#issuecomment-7251185529")
+    run = usage(model="gpt-6.2-sol", tokens={"input": 1_000_000, "cached_input": 0, "output": 1_000_000})
+    run["dispatch"].update(launched_at="2026-11-29T12:00:00Z", completed_at="2026-11-29T12:10:00Z")
+    value = cost.rate_card_equivalent(run, rates)
+    assert value["status"] == "known" and value["amount"] == "12"
+    assert not any("no price" in reason or "unrecognised" in reason for reason in value.get("floor_reasons") or [])

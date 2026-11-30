@@ -448,8 +448,10 @@ def test_a_reason_meaning_stop_points_at_the_stop_rule_the_text_carries():
 
 def test_the_cold_reader_account_is_pasted_as_plain_lines_not_a_blockquote():
     cold = entry(checks_section(compose()), "cold-reader")
-    assert ("Paste the report's account whole, as plain lines, not as a blockquote: the entrance matches the "
+    assert ("Paste each report's account whole, as plain lines, not as a blockquote: the entrance matches the "
             "account line for line.") in cold
+    # Each reader of a first reading is its own report, so each is posted in its own `open`.
+    assert "Post one `open` per reader report, in seat order" in cold and "a later reading has one" in cold
 
 
 def test_a_staged_change_opens_without_a_closing_reference_and_posts_the_implementing_marker():

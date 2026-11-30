@@ -298,6 +298,25 @@
       "processing": "standard; short context",
       "retrieval_record": "https://github.com/Grimblaz-and-Friends/tradecraft/issues/749#issuecomment-5899422097",
       "applicability_basis": "backfilled list-price equivalence; applicability is separate from retrieval"
+    },
+    {
+      "vendor": "codex",
+      "model": "gpt-6.2-sol",
+      "effective_from": "2026-09-20T00:00:00Z",
+      "effective_to": null,
+      "currency": "USD",
+      "per_tokens": 1000000,
+      "classes": {
+        "input": 2,
+        "cached_input": 0.1,
+        "cache_write_input": 2.5,
+        "output": 10
+      },
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "retrieved_at": "2026-11-29",
+      "processing": "standard; short context",
+      "retrieval_record": "https://github.com/Grimblaz-and-Friends/tradecraft/issues/981#issuecomment-7251185529",
+      "applicability_basis": "backfilled list-price equivalence; applicability is separate from retrieval"
     }
   ]
 }

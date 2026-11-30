@@ -3,6 +3,8 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import posix_tree
 
@@ -44,3 +46,32 @@ def test_live_descendant_does_not_renew_cleanup_allowance(monkeypatch):
     monkeypatch.setattr(posix_tree, "signal", SimpleNamespace(pidfd_send_signal=lambda *_a: None, SIGKILL=9))
     monkeypatch.setattr(posix_tree, "Path", lambda _p: SimpleNamespace(read_bytes=lambda: b"name) R"))
     assert guard.finish(posix_tree.time.monotonic() - 1) is False
+
+
+@pytest.mark.parametrize("reused", [False, True], ids=["the-owned-child", "a-later-process-given-its-pid"])
+def test_a_sweep_spares_the_child_another_live_containment_owns(monkeypatch, reused):
+    killed = []
+    live = {7, 201, 202}
+    started = {201: b"100"}
+    monkeypatch.setattr(posix_tree, "_start_time", lambda pid: started.get(pid))
+    beside = posix_tree.Descendants.__new__(posix_tree.Descendants)
+    beside._owned = set()
+    beside.spawn(lambda: SimpleNamespace(pid=201))
+    guard = posix_tree.Descendants.__new__(posix_tree.Descendants)
+    guard.available, guard.baseline, guard._owned = True, {7}, set()
+    guard.children = lambda: set(live)
+    def kill(pid, _signal):
+        killed.append(pid)
+        live.discard(pid)
+    monkeypatch.setattr(posix_tree, "os", SimpleNamespace(pidfd_open=lambda pid: pid,
+        close=lambda _fd: None, waitpid=lambda *_a: None, WNOHANG=1))
+    monkeypatch.setattr(posix_tree, "signal", SimpleNamespace(pidfd_send_signal=kill, SIGKILL=9))
+    monkeypatch.setattr(posix_tree, "Path", lambda _p: SimpleNamespace(read_bytes=lambda: b"name) R"))
+    if reused:
+        started[201] = b"200"
+    try:
+        assert guard.finish(posix_tree.time.monotonic() + 1)
+        assert sorted(killed) == ([201, 202] if reused else [202])
+    finally:
+        posix_tree._release(id(beside), beside._owned)
+        posix_tree._drop_released()

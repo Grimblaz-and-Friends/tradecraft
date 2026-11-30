@@ -4465,11 +4465,11 @@ def test_launch_settings_read_program_b_defaults_with_accurate_sources():
     consumer = work._launch_settings(fixture, "use-consumer", "claude", "cold")
 
     assert implementer == work.LaunchSettings(
-        "gpt-6.1-sol", "xhigh", "dispatch_implementer default",
+        "gpt-6.2-sol", "xhigh", "dispatch_implementer default",
         "dispatch_implementer default",
     )
     assert codex_seat == work.LaunchSettings(
-        "gpt-6.1-sol", "xhigh", "dispatch_seat default", "dispatch_seat default",
+        "gpt-6.2-sol", "xhigh", "dispatch_seat default", "dispatch_seat default",
     )
     assert ordinary == work.LaunchSettings(
         "claude-opus-5-5", "high", "dispatch_seat default", "classification mapping",
@@ -4489,7 +4489,7 @@ def test_implementer_vendor_file_and_role_overrides_are_independent(tmp_path):
     fixture = state(AFFIRMED)
     work.validate_marker_claims(fixture)
     assert work._implementer_vendor(fixture, "artifact_author", setting_path=setting)[0] == "codex"
-    assert work._launch_settings(fixture, "artifact_author", "codex").model == "gpt-6.1-sol"
+    assert work._launch_settings(fixture, "artifact_author", "codex").model == "gpt-6.2-sol"
     setting.write_bytes(b"claude\n")
     assert work._implementer_vendor(fixture, "artifact_author", setting_path=setting)[0] == "claude"
     assert work._launch_settings(fixture, "artifact_author", "claude") == work.LaunchSettings(
@@ -11903,15 +11903,15 @@ def ruling_file(tmp_path, monkeypatch, role="implementer", vendor="codex", repla
     path = home / ".tradecraft" / "model-rulings.json"
     path.write_bytes(json.dumps({"schema_version": 1, "entries": [{
         "id": "test-ruling", "role": role, "vendor": vendor,
-        "replaces": replaces or {"model": "gpt-6.1-sol", "effort": "xhigh"},
+        "replaces": replaces or {"model": "gpt-6.2-sol", "effort": "xhigh"},
         "model": "ruled-model", "effort": "ruled-effort", "source": "issuecomment-ruling",
     }]}).encode())
     return path
 
 
 @pytest.mark.parametrize(("stage", "role", "vendor", "model", "effort"), [
-    ("artifact", "artifact_author", "codex", "gpt-6.1-sol", "xhigh"),
-    ("build", "implementer", "codex", "gpt-6.1-sol", "xhigh"),
+    ("artifact", "artifact_author", "codex", "gpt-6.2-sol", "xhigh"),
+    ("build", "implementer", "codex", "gpt-6.2-sol", "xhigh"),
     ("cold-seat", "cold_seat", "claude", "claude-opus-5-5", "xhigh"),
     ("use", "use_consumer", "claude", "claude-opus-5-5", "max"),
 ])
@@ -11959,7 +11959,7 @@ def test_report_bridge_issue_precedence_and_whole_choice_clearing(tmp_path, monk
     entry["entries"][0]["replaces"]["effort"] = "superseded"
     path.write_bytes(json.dumps(entry).encode())
     lapsed = work._launch_plan(fixture, decision)["primary"]
-    assert lapsed["model"] == "gpt-6.1-sol"
+    assert lapsed["model"] == "gpt-6.2-sol"
     assert lapsed["bridge"]["disposition"] == "lapsed"
     assert lapsed["bridge"]["running"] == lapsed["baseline"]
 

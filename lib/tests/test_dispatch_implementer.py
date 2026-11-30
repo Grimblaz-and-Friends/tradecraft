@@ -513,7 +513,7 @@ def test_fresh_launch_is_recorded_and_resumable(job):
     assert "resume" not in flags
     startup = next(r for r in seen(args)["requests"] if r["method"] == "thread/start")
     turn = next(r for r in seen(args)["requests"] if r["method"] == "turn/start")
-    assert startup["params"]["model"] == "gpt-6.1-sol"
+    assert startup["params"]["model"] == "gpt-6.2-sol"
     assert startup["params"]["approvalsReviewer"] == "auto_review"
     assert turn["params"]["effort"] == "xhigh"
     logged = record(args)

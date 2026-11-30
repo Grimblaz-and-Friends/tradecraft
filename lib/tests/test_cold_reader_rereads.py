@@ -510,7 +510,7 @@ def printed(result):
 
 
 def test_the_driver_names_its_situations():
-    assert driver("--list").stdout.split() == ["first", "reread", "shared-document"]
+    assert driver("--list").stdout.split() == ["first", "reread", "shared-document", "pair"]
 
 
 @pytest.mark.parametrize("situation", ["first", "reread", "shared-document"])
@@ -682,7 +682,7 @@ def test_a_builders_record_owes_no_entry_for_a_flag_outside_the_change(change, m
         assert "outside" not in work.builder_checks(state)["check_reports"][0]
 
 
-# What the connected reviewers found.
+# Edges of what a reading judges: a document gap judged alone, a rename, a deleted empty file, a range past the end.
 
 @pytest.mark.cold_reading
 def test_a_fix_check_for_a_document_gap_alone_carries_the_document_it_judges(change):

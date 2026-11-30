@@ -59,6 +59,7 @@ import artifact_tree
 import github_allowance
 import handoff
 import readiness
+import reader_list
 import launch_bound
 import launch_tree
 import run_lifecycle as lifecycle
@@ -441,6 +442,8 @@ class WorkState:
     artifact_phase: ArtifactPhase | None = None
     artifact_author: ArtifactAuthor | None = None
     selected_bundles: dict[tuple[int, int], tuple | None] = field(default_factory=dict)
+    # The cold-reading `open`s found valid so far, each binding the reading it quotes, so no later `open` binds it.
+    bound_opens: dict[tuple[int, int], str] = field(default_factory=dict)
     cold_judgments: dict[tuple[int, int], dict[str, object]] = field(default_factory=dict)
     collection_diagnostics: list[dict[str, object]] = field(default_factory=list)
     connected_review_runs: dict[int, ReviewRunEvidence] = field(default_factory=dict)
@@ -2084,6 +2087,7 @@ def _validate_marker_claims(state: WorkState) -> tuple[list[Marker], list[dict[s
     state.artifact_phase = None
     state.artifact_author = None
     state.selected_bundles = {}
+    state.bound_opens = {}
     state.cold_judgments = {}
     classified = _classify_sources(_state_sources(state))
     state.quotation_claims = [
@@ -5472,7 +5476,7 @@ def _ignored_product_incident_suffix(state: WorkState) -> str:
     return f";ignored-product-incident-from={','.join(authors)}" if authors else ""
 
 
-# Design: lib/DESIGN.md#the-cold-reader (COLD_READING_REVIEW through _execute_cold_reader)
+# Design: lib/DESIGN.md#the-cold-reader (COLD_READING_REVIEW through _seat_report)
 
 COLD_READING_REVIEW = (
     "A cold reader who never saw the issue, the brief or the pull request read this change, and the "
@@ -5544,7 +5548,14 @@ def _cold_readings(state: WorkState, refused: list[dict[str, object]] | None = N
                          "return": returned, "coverage": metadata["coverage"], "record": metadata,
                          "whole": bool(metadata.get("whole")), "head": metadata.get("head"),
                          "account": account, "flags": cold_reader.reading_flags(metadata, account)})
-    return readings
+    # A first reading owes two accounts, so a round left with one, its other seat failed or still reading, is no
+    # reading yet: the gate orders the first reading again rather than close on one reader.
+    seats: dict[str, int] = {}
+    for reading in readings:
+        # Only the stage seals a reader, and only it launches a pair; a record with none is a round of its own.
+        if reading["record"].get("reader") and cold_reader.mode_of(reading["record"]) == "first":
+            seats[cold_reader.round_of(reading["record"])] = seats.get(cold_reader.round_of(reading["record"]), 0) + 1
+    return [reading for reading in readings if seats.get(cold_reader.round_of(reading["record"]), 2) >= 2]
 
 
 def _damaged_cold_reader_record(store: Path, work: str) -> Path | None:
@@ -5634,15 +5645,33 @@ def _cold_reading_marker_error(state: WorkState, marker: Marker) -> str | None:
             return "cold-reading account differs from every retained cold-reader return"
     if not readings:
         return "no cold-reader return precedes this cold-reading marker"
-    selected = readings[-1]
+    key = (marker.source_order, marker.occurrence_order)
+
+    def staffed(reading: dict) -> bool:
+        run = reading["run"]
+        qualification = run.get("staffing_qualification")
+        reason = qualification.get("same_vendor_reason") if isinstance(qualification, dict) else None
+        return ((run.get("staffing_status"), reason)
+                == (marker.attributes["staffing_status"], marker.attributes.get("same_vendor_reason")))
     if marker.attributes["status"] == "open":
+        # Two readers of a round can return the same account, so an `open` binds a reading no earlier valid `open` bound.
+        bound = {reading_id for earlier, reading_id in state.bound_opens.items() if earlier < key}
+        unbound = [reading for reading in readings if reading["id"] not in bound]
+        if not unbound:
+            return "cold-reading account quotes a cold-reader return an earlier open already posted"
+        # Where readers returned the same account, the line naming the reader and the staffing tell them apart.
+        selected = max(reversed(unbound), key=lambda reading: (_reader_label(reading) in marker.body, staffed(reading)))
         if marker.attributes["head"] != selected["head"]:
             return "cold-reading open head differs from the head its reading read"
         _accepted, errors = cold_reader.acceptances(marker.body, selected["flags"])
         if errors:
             return "cold-reading " + errors[0]
-    state.selected_bundles[(marker.source_order, marker.occurrence_order)] = (
-        selected["completed_at"], selected["id"], selected["request"], selected["run"])
+    else:
+        # A `clean` closes the latest round, whose readers can be staffed differently, so it is checked against the one
+        # whose staffing it names.
+        members = [reading for reading in readings
+                   if cold_reader.round_of(reading["record"]) == cold_reader.round_of(readings[-1]["record"])]
+        selected = max(reversed(members), key=staffed)
     run = selected["run"]
     if run.get("staffing_status") != marker.attributes["staffing_status"]:
         return "cold-reading staffing disagrees with its seat bundle"
@@ -5650,6 +5679,10 @@ def _cold_reading_marker_error(state: WorkState, marker: Marker) -> str | None:
     reason = qualification.get("same_vendor_reason") if isinstance(qualification, dict) else None
     if marker.attributes.get("same_vendor_reason") != reason:
         return "cold-reading same-vendor reason disagrees with its seat bundle"
+    # Recorded only once every check passes, so a set-aside `open` reserves nothing for a corrected one.
+    state.selected_bundles[key] = (selected["completed_at"], selected["id"], selected["request"], selected["run"])
+    if marker.attributes["status"] == "open":
+        state.bound_opens[key] = selected["id"]
     return None
 
 
@@ -5667,10 +5700,12 @@ def _cold_reading_due(state: WorkState) -> bool:
     return any(not build_reach.never_launched(row[3]) for row in inventory)
 
 
-def _builder_turn_after(state: WorkState, opened: Marker) -> tuple | None:
-    """The completed builder turn launched after `opened` whose frozen prompt carried it."""
-    posted = _time(opened.timestamp)
-    account = MARKER.sub("", opened.body)
+def _builder_turn_after(state: WorkState, opened: Marker | list[Marker]) -> tuple | None:
+    """The completed builder turn launched after every `open` of `opened` whose frozen prompt carried each."""
+    opens = opened if isinstance(opened, list) else [opened]
+    times = [_time(marker.timestamp) for marker in opens]
+    posted = None if any(value is None for value in times) else max(times)
+    accounts = [MARKER.sub("", marker.body) for marker in opens]
     for completed, path, request, run in reversed(_matching_bundles(
             f"{state.repo}#{state.issue_number}", RESUME_SOURCE_STAGES["build"],
             _cold_reading_source(state), outcomes=SUCCESSFUL_BUNDLE_OUTCOMES)):
@@ -5686,7 +5721,7 @@ def _builder_turn_after(state: WorkState, opened: Marker) -> tuple | None:
             text = prompt.read_bytes().decode("utf-8", errors="replace")
         except OSError as exc:
             raise WorkError(f"builder bundle's frozen prompt cannot be read: {path}: {exc}") from exc
-        if _return_match_length(account, text):
+        if all(_return_match_length(account, text) for account in accounts):
             return completed, path, request, run
     return None
 
@@ -5704,6 +5739,22 @@ def _cold_reading_plan(state: WorkState, sha: str) -> dict[str, object]:
                                else cold_reader.acceptances(marker.body, reading["flags"])[0])
     return {"present": present, "readings": readings, "opened": opened,
             "assessment": cold_reader.assess(readings, present, state.holder_root)}
+
+
+def _latest_round(readings: list[dict[str, object]]) -> list[dict[str, object]]:
+    """The readings of the latest reading's round, by seat; a reading recorded before rounds is a round of one."""
+    latest = cold_reader.round_of(readings[-1]["record"])
+    members = [reading for reading in readings if cold_reader.round_of(reading["record"]) == latest]
+    return sorted(members, key=lambda reading: reading["record"].get("seat") or 1)
+
+
+def _reader_label(reading: dict[str, object]) -> str:
+    """The one line naming a reading's reader, which opens its `open` after the marker."""
+    record = reading["record"]
+    reader = record.get("reader") if isinstance(record.get("reader"), dict) else None
+    if reader is None:
+        return "the reader"
+    return f"Reader {record.get('seat') or 1}: {reader['vendor']} {reader['model']} at {reader['effort']}"
 
 
 def _opened_readings(state: WorkState, readings: list[dict[str, object]]) -> dict[str, Marker]:
@@ -5771,22 +5822,31 @@ def _cold_reading_decision(state: WorkState, sha: str) -> Decision | None:
         return Decision("cold-reader", True, "fresh", "cold-reading-absent",
                         json.dumps({"covered": sorted(plan["present"]["change_set"]), "mode": "first"}))
     opened = plan["opened"]
-    latest = readings[-1]
-    if latest["id"] not in opened:
+    # The latest round is every reader launched with the latest reading; each is posted and reviewed on its own.
+    members = _latest_round(readings)
+    unposted = [reading for reading in members if reading["id"] not in opened]
+    if unposted:
         newest = max(opened.values(), key=_source_order) if opened else None
         _set_aside(state, [marker for marker in markers if marker.attributes["status"] == "clean"
                            and (newest is None or _source_order(marker) > _source_order(newest))],
                    "cold-reading clean before the latest reading was posted")
+        each = len(members) > 1
         return Decision(
             "cold-reading-post", False, None, "cold-reading-post-owed",
-            f"Post the cold reader's account from {latest['id']} whole and verbatim in one comment "
-            f"opening with <!-- tradecraft:cold-reading:v1 head={latest['head']} status=open "
-            "staffing_status=... -->, and beneath it, under \"Holder's review against the brief\", each "
+            ("Post each reader's account of this reading in its own comment, in seat order: "
+             if each else "Post the cold reader's account ")
+            + "; ".join(f"{_reader_label(reading)} from {reading['id']}" for reading in unposted)
+            + (". Each" if each else ", whole and verbatim in one comment, that")
+            + f" opens with <!-- tradecraft:cold-reading:v1 head={unposted[0]['head']} status=open "
+            "staffing_status=... -->" + (", then one line naming its reader, then the account whole and verbatim"
+                                         if each else "")
+            + ", and beneath it, under \"Holder's review against the brief\", each "
             "misreading, the route for each flag worth another round and any `Can tell: no`, and one "
             f"`Accepted: path:lines {cold_reader.EM_DASH} KIND {cold_reader.EM_DASH} reason` line for "
-            "each flag you accept." + _reading_summary(latest, assessment),
+            "each flag you accept." + "".join(_reading_summary(reading, assessment) for reading in unposted),
             status="holder-owned")
-    review = opened[latest["id"]]
+    reviews = [opened[reading["id"]] for reading in members]
+    review = max(reviews, key=_source_order)
     # A clean posted before the latest open closes an older reading, so only later ones are judged.
     closing = [marker for marker in markers if marker.attributes["status"] == "clean"
                and _source_order(marker) > _source_order(review)]
@@ -5797,20 +5857,19 @@ def _cold_reading_decision(state: WorkState, sha: str) -> Decision | None:
     # On the builder route one stretch posts the open, reviews it and posts the clean, so no later build
     # turn carries the open; a clean after it, at the head, closes it.
     try:
-        turn = None if builder_route else _builder_turn_after(state, review)
+        turn = None if builder_route else _builder_turn_after(state, reviews)
     except (WorkError, OSError) as exc:
         _set_aside(state, closing, "cold-reading clean while the builder's review can't be read")
         return _cold_reading_unverifiable(sha, exc)
-    latest_accepted = latest.get("accepted", {})
-    placed = assessment["placements"][latest["id"]]
     # A flag outside the change needs nothing, so only a standing one the holder didn't accept is routed.
-    routed = latest["account"]["can_tell"] is False or any(
-        placed[position]["stands"] and position not in latest_accepted for position in range(len(latest["flags"])))
+    routed = any(reading["account"]["can_tell"] is False or any(
+        assessment["placements"][reading["id"]][position]["stands"] and position not in reading.get("accepted", {})
+        for position in range(len(reading["flags"]))) for reading in members)
     # The builder is resumed only for what the latest `open` routed to it; anything else goes to its reread.
     if turn is None and routed and not builder_route:
         _set_aside(state, closing, "cold-reading clean before a builder turn received its open reading")
         return Decision("build", True, "resume", "cold-reading-review-owed",
-                        _marker_setting_source(review))
+                        ",".join(_marker_setting_source(item) for item in sorted(reviews, key=_source_order)))
     if assessment["standing_no"]:
         _set_aside(state, closing, "cold-reading clean while a Can tell: no stands")
         return Decision("cold-reader", True, "fresh", "cold-reading-why-owed",
@@ -6029,16 +6088,24 @@ def _cold_reading_builder_vendor(state: WorkState, sha: str) -> tuple[str, str]:
         return session.attributes["vendor"], _marker_setting_source(session)
 
 
-def _owed_cold_reading(state: WorkState) -> Marker | None:
-    """The posted `open` reading no builder turn has yet received."""
+def _owed_cold_reading(state: WorkState) -> list[Marker] | None:
+    """Every posted `open` of the latest reading's round that no builder turn has yet received, or None."""
     if state.validated_markers is None:
         validate_marker_claims(state)
     # Fails closed like the gate: a damaged reading stops the prompt rather than leaving it out.
-    _cold_readings(state)
-    for marker in reversed(state.markers):
-        if marker.name == "cold-reading" and marker.attributes.get("status") == "open":
-            return None if _builder_turn_after(state, marker) is not None else marker
-    return None
+    readings = _cold_readings(state)
+    opened = _opened_readings(state, readings)
+    latest = next((marker for marker in reversed(state.markers)
+                   if marker.name == "cold-reading" and marker.attributes.get("status") == "open"), None)
+    if latest is None:
+        return None
+    selected = state.selected_bundles.get((latest.source_order, latest.occurrence_order))
+    reading = next((item for item in readings if selected is not None and item["id"] == selected[1]), None)
+    members = ([member for member in readings
+                if cold_reader.round_of(member["record"]) == cold_reader.round_of(reading["record"])]
+               if reading is not None else [])
+    owed = sorted((opened[member["id"]] for member in members if member["id"] in opened), key=_source_order) or [latest]
+    return None if _builder_turn_after(state, owed) is not None else owed
 
 
 def _cold_reading_measures(state: WorkState) -> dict[str, object]:
@@ -6055,26 +6122,47 @@ def _cold_reading_measures(state: WorkState) -> dict[str, object]:
     except WorkError as exc:
         return {"status": "unverifiable", "detail": str(exc), "readings": []}
     opened = _opened_readings(state, readings)
-    rows, cache = [], {}
+    cache = {}
     for reading in readings:
-        flags = reading["flags"]
         marker = opened.get(reading["id"])
-        accepted = {} if marker is None else cold_reader.acceptances(marker.body, flags)[0]
-        attempt = next((item for item in reversed(reading["run"].get("attempts") or [])
+        reading["accepted"] = {} if marker is None else cold_reader.acceptances(marker.body, reading["flags"])[0]
+        reading["posted"] = marker is not None
+        # A flag outside the change needs nothing, so the report lists it apart and never among the accepted.
+        reading["placed"] = cold_reader.placement(reading, None if state.holder_root is None and reading["record"].get(
+            "schema_version") not in cold_reader.SEALED_VERSIONS else cold_reader.record_lines(
+                state.holder_root, reading, cache))
+    return {"status": "read", "readings": reading_rows(readings, accepted_by)}
+
+
+def reading_rows(readings: list[dict], accepted_by: str) -> list[dict[str, object]]:
+    """The release report's row for each reading, from its record, account, acceptances, placement and run.
+
+    Each reading carries `accepted`, `posted` and `placed` beside what `_cold_readings` gives it, so a fixture
+    can print the rows the release report would. Design: lib/DESIGN.md#the-cold-reader
+    """
+    rounds: dict[str, list[dict]] = {}
+    for reading in readings:
+        rounds.setdefault(cold_reader.round_of(reading["record"]), []).append(reading)
+    try:
+        rates = change_cost.load_rates(Path(__file__).with_name("rates.json"))
+    except (OSError, ValueError, change_cost.CostError) as exc:
+        rates, rates_error = None, str(exc)
+    else:
+        rates_error = None
+    rows = []
+    for reading in readings:
+        flags, accepted, placed = reading["flags"], reading["accepted"], reading["placed"]
+        attempt = next((item for item in reversed((reading.get("run") or {}).get("attempts") or [])
                         if isinstance(item, dict) and item.get("outcome") in SUCCESSFUL_BUNDLE_OUTCOMES), {})
         record = reading["record"]
-        # A flag outside the change needs nothing, so the report lists it apart and never among the accepted.
-        placed = cold_reader.placement(reading, None if state.holder_root is None and record.get(
-            "schema_version") != cold_reader.SCHEMA_VERSION else cold_reader.record_lines(
-                state.holder_root, reading, cache))
         stands = [position for position, entry in enumerate(placed) if entry["stands"]]
         earlier = {flag["id"]: flag for flag in record.get("earlier_flags") or []}
         rows.append({
-            "bundle": reading["id"], "head": reading["head"], "whole": reading["whole"],
+            "bundle": reading["id"], "head": reading["head"], "whole": bool(reading["record"].get("whole")),
             # A version 1 reading may have reread only some files, so the owner is told it is one rather than a first.
-            "mode": (cold_reader.mode_of(record) if record.get("schema_version") == cold_reader.SCHEMA_VERSION
+            "mode": (cold_reader.mode_of(record) if record.get("schema_version") in cold_reader.SEALED_VERSIONS
                      else "version-1"),
-            "posted": marker is not None, "can_tell": reading["account"]["can_tell"],
+            "posted": reading["posted"], "can_tell": reading["account"]["can_tell"],
             "checked": [{"flag": cold_reader.earlier_line(earlier[flag_id]), "verdict": value["verdict"],
                          "why": value["why"]}
                         for flag_id, value in sorted(reading["account"].get("verdicts", {}).items(),
@@ -6085,11 +6173,79 @@ def _cold_reading_measures(state: WorkState) -> dict[str, object]:
             "accepted": [{"flag": cold_reader.flag_line(flags[position]), "reason": reason}
                          for position, reason in sorted(accepted.items()) if position in stands],
             "accepted_by": accepted_by,
-            "routed": [cold_reader.flag_line(flags[position]) for position in stands if position not in accepted],
+            # Routing is the posted `open`'s act, so a reading nobody posted has routed nothing.
+            "routed": [cold_reader.flag_line(flags[position]) for position in stands
+                       if position not in accepted] if reading["posted"] else [],
             "vendor": attempt.get("vendor"), "model": attempt.get("model"), "effort": attempt.get("effort"),
             "duration_seconds": attempt.get("elapsed_seconds"),
+            **_reader_measures(reading, rounds, readings, accepted, placed, attempt, rates, rates_error),
         })
-    return {"status": "read", "readings": rows}
+    return rows
+
+
+def _reader_measures(reading: dict, rounds: dict, readings: list[dict], accepted: dict, placed: list[dict],
+                     attempt: dict, rates: list[dict] | None, rates_error: str | None) -> dict[str, object]:
+    """Each reader's own figures, so the owner can keep two readers, drop to one or change which two.
+
+    Design: lib/DESIGN.md#the-cold-reader
+    """
+    record = reading["record"]
+    members = rounds[cold_reader.round_of(record)]
+    others = [member for member in members if member is not reading]
+    raised = reading["account"]["flags"]
+    # Shared by the rule a flag is placed by: the same path, and lines that meet, or no lines on either.
+    def meets(flag: dict, other: dict) -> bool:
+        if flag["path"] != other["path"]:
+            return False
+        mine, theirs = cold_reader.flag_ranges(flag.get("lines")), cold_reader.flag_ranges(other.get("lines"))
+        if not mine and not theirs:
+            return True
+        return any(low <= end and start <= high for low, high in mine for start, end in theirs)
+    shared = (None if not others else
+              sum(1 for flag in raised if any(meets(flag, other) for member in others for other in member["account"]["flags"])))
+    return {
+        "round": cold_reader.round_of(record), "seat": record.get("seat"),
+        "one_model": cold_reader.one_model([member["record"] for member in members]),
+        "reader": record.get("reader"), "cost": _reading_cost(attempt, rates, rates_error),
+        "raised": len(raised), "shared": shared,
+        "fixed": sum(1 for position, entry in enumerate(placed)
+                     if entry["stands"] and _answered_later(reading, position, readings)),
+        "accepted_count": sum(1 for position in accepted if placed[position]["stands"]),
+    }
+
+
+def _answered_later(reading: dict, position: int, readings: list[dict]) -> bool:
+    """Whether a later reread found a flag answered, following it through each reread that left it standing."""
+    digest = reading["record"]["metadata_sha256"]
+    for later in readings[readings.index(reading) + 1:]:
+        for earlier in later["record"].get("earlier_flags") or []:
+            if (earlier.get("reading"), earlier.get("position")) != (digest, position):
+                continue
+            verdict = (later["account"].get("verdicts") or {}).get(earlier["id"], {}).get("verdict")
+            if verdict == "answered":
+                return True
+            carried = next((index for index, flag in enumerate(later["flags"]) if flag.get("carries") == earlier["id"]),
+                           None)
+            return carried is not None and _answered_later(later, carried, readings)
+    return False
+
+
+def _reading_cost(attempt: dict, rates: list[dict] | None, rates_error: str | None) -> dict[str, object]:
+    """A reading priced from its own bundle's usage, since on the builder route its cost is otherwise the builder's."""
+    if rates is None:
+        return {"status": "unknown", "reason": f"the price table could not be read: {rates_error}"}
+    usage = attempt.get("usage")
+    if not isinstance(usage, dict):
+        return {"status": "unknown", "reason": "the reading's bundle records no usage"}
+    try:
+        value = change_cost.rate_card_equivalent(usage, rates)
+    except (KeyError, TypeError, ValueError) as exc:
+        return {"status": "unknown", "reason": f"the reading's usage could not be priced: {exc}"}
+    if value.get("status") != "known":
+        return {"status": "unknown", "reason": value.get("reason") or "; ".join(value.get("reasons") or [])
+                or "the reading's usage could not be priced"}
+    return {"status": "known", "amount": value["amount"], "currency": value.get("currency"),
+            "floor_reasons": value.get("floor_reasons") or []}
 
 
 def _reading_placement_report(metadata: dict, returned: str) -> dict[str, object]:
@@ -6181,7 +6337,185 @@ def _execute_cold_reader(state: WorkState, decision: Decision, *, dispatch_path:
         _emit_report(_reported_decision(state, replace(decision, dispatch=False, continuity=None, status="refused",
                      reason="cold-reading-unverifiable", detail=str(exc))).as_dict(), state)
         return 0
-    # The gate reloads each reading's coverage from its record, which the entrance's records keep.
+    # The readers are picked before any tree is built, so a list that can't be read leaves nothing behind.
+    explicit_paths = {"claude": claude_path, "codex": codex_path}
+    try:
+        pick = _pick_readers(state, 2 if order["mode"] == "first" else 1, explicit_paths)
+    except (reader_list.ReaderListError, dispatch_seat.DispatchError, setting_resolution.SettingsError) as exc:
+        _emit_report(_reported_decision(state, replace(decision, dispatch=False, continuity=None, status="refused",
+                     reason="cold-reading-readers-refused", detail=str(exc))).as_dict(), state)
+        return 0
+    standard = (Path(__file__).resolve().parent.parent / "skills" / "authoring" / "references"
+                / "code-reasons.md").read_text("utf-8")
+    round_id = uuid.uuid4().hex
+    builder = builder_mode()
+    context = {"state": state, "decision": decision, "sha": sha, "branch": branch, "work": work, "order": order,
+               "covered": covered, "own_vendor": own_vendor, "own_source": own_source, "standard": standard,
+               "round": round_id, "timeout": effective_timeout, "paths": explicit_paths, "builder": builder}
+    # The handoff ends the entrance's launch preparation once, before either launch, so neither closes it mid-run.
+    preparation, _store = _PREPARATION.get() or (None, None)
+    if preparation is not None:
+        preparation.close()
+    seats = _read_round(context, pick)
+    if seats is None:
+        return 0
+    code = 0
+    reports = []
+    for seat in seats:
+        final = seat["attempts"][-1]
+        if builder is not None and final.get("errors") == []:
+            # Posted only once its form holds, so a reading refused for its form is never posted as a reading.
+            held = cold_reader.tree_held(final["metadata"], state.holder_root)
+            final["posted"] = _post_check_report(transport or GitHubREST(), state, check_report_body(
+                stage="cold-reader", frame=final["frame"], head=sha, tree="held" if held else "changed",
+                criterion=None, declared=_declared_builder(builder)))
+            if final["posted"]["status"] in REPORT_NOT_COUNTED:
+                # A reading whose report never landed counts for nothing, so its run says so, as a composed check's does.
+                code = 1
+        reports.append(_seat_report(seat, builder is not None))
+    passed = [report for report in reports if report["form"] == "pass"]
+    first = seats[0]["attempts"][-1]["metadata"]
+    _emit_report({
+        "schema_version": 1, "work": work, "stage": "cold-reader", "round": round_id,
+        "bundle": reports[0]["bundle"], "head": sha, "covered": covered, "whole": first["whole"],
+        "residue": first["residue"], "mode": first["mode"],
+        "form": "pass" if len(passed) == len(reports) else "fail",
+        "form_errors": next((report["form_errors"] for report in reports if report["form_errors"]), []),
+        # A reread's one reading keeps its placement at the top, so whoever posts it reads it where it always is.
+        **({key: reports[0][key] for key in ("verdicts", "standing", "outside") if key in reports[0]}
+           if len(reports) == 1 else {}),
+        "readers": reports,
+    }, state)
+    # One account short is no reading the gate counts, so the stage reports it as failed for its caller to rerun.
+    return code or (0 if len(passed) == len(reports) else 1)
+
+
+def _reader_override(state: WorkState) -> reader_list.Entry | None:
+    """The latest per-issue `cold_reader` override, which reads first in every reading of its change."""
+    if state.validated_markers is None:
+        validate_marker_claims(state)
+    override = next((marker for marker in reversed(state.issue_markers)
+                     if marker.name == "model-override"), None)
+    value = override.attributes.get(MODEL_OVERRIDE_ROLES["cold-reader"]) if override is not None else None
+    if not value:
+        return None
+    vendor, model, effort = value.split(":")
+    return reader_list.Entry(vendor, model, effort)
+
+
+def _reader_unavailable(entry: reader_list.Entry, holds: dict, paths: dict) -> str | None:
+    """Why an entry can't launch, as far as anything short of launching it can show, or None."""
+    reset = holds.get(entry.vendor)
+    if reset is not None and reset > datetime.now(timezone.utc):
+        return f"owner hold until {reset.isoformat()}"
+    try:
+        runtime = _runtime_argument(entry.vendor, paths.get(entry.vendor))
+    except WorkError as exc:
+        return f"no {entry.vendor} launcher: {exc}"
+    if runtime[0].endswith("-unavailable-reason"):
+        return f"no {entry.vendor} launcher: {runtime[1]}"
+    if entry.vendor == "codex" and dispatch_seat.is_windows():
+        sandbox = dispatch_seat.windows_codex_sandbox()
+        if sandbox.unavailable_reason is not None:
+            return sandbox.unavailable_reason
+    return None
+
+
+def _pick_readers(state: WorkState, count: int, paths: dict) -> reader_list.Pick:
+    """A reading's readers from the machine's list, or the shipped one, its per-issue override first.
+
+    Design: lib/DESIGN.md#the-cold-reader
+    """
+    entries, source = reader_list.read_list()
+    holds = dispatch_seat.read_holds(dispatch_seat.default_hold_file())
+    pick = reader_list.pick(entries, source, count, lambda entry: _reader_unavailable(entry, holds, paths),
+                            override=_reader_override(state))
+    bridge = setting_resolution.read_bridge()
+    pick.readers = [_ruled_reader(reader, bridge) for reader in pick.readers]
+    return pick
+
+
+def _ruled_reader(reader: dict, bridge: setting_resolution.Bridge) -> dict:
+    """A list reader with a machine ruling applied, as a ruling replaces a default it names; an override wins."""
+    if reader["source"] == reader_list.OVERRIDE_SOURCE:
+        return reader
+    settings = setting_resolution.resolve(
+        "cold_reader", reader["vendor"], reader["model"], reader["effort"], reader["source"], reader["source"],
+        bridge=bridge)
+    if (settings.model, settings.effort) == (reader["model"], reader["effort"]):
+        return reader
+    return {**reader, "model": settings.model, "effort": settings.effort, "ruling": settings.model_source}
+
+
+def _read_round(context: dict, pick: reader_list.Pick) -> list[dict] | None:
+    """Launch every seat of one round at once, each replaced by the next entry while it ends with no account.
+
+    Each seat is its own thread, so the two readers start together and neither waits on the other's return.
+    Design: lib/DESIGN.md#the-cold-reader
+    """
+    import contextvars
+    import threading
+    lock = threading.Lock()
+    remaining = list(pick.remaining)
+    seats = [{"seat": number, "reader": reader, "attempts": [], "survivor_used": False, "failed": False}
+             for number, reader in enumerate(pick.readers, 1)]
+
+    def replacement(seat: dict, failed: dict) -> dict | None:
+        with lock:
+            passed = [*seat["reader"]["passed_over"], {"place": seat["reader"]["place"],
+                                                       "entry": _entry_text(seat["reader"]),
+                                                       "reason": failed["ending"]}]
+            if remaining:
+                place, entry = remaining.pop(0)
+                return _ruled_reader(reader_list.reader(entry, place, pick.source, passed),
+                                     setting_resolution.read_bridge())
+            # With no entry left, a surviving reader's entry reads in this seat's place, once.
+            others = [other for other in seats if other is not seat and not other["failed"]]
+            if others and not seat["survivor_used"]:
+                seat["survivor_used"] = True
+                return {**others[0]["reader"], "passed_over": passed}
+            seat["failed"] = True
+            return None
+
+    def run(seat: dict) -> None:
+        retry_of = None
+        try:
+            while True:
+                attempt = _launch_reader(context, seat, retry_of)
+                seat["attempts"].append(attempt)
+                if attempt.get("refused") or attempt["errors"] == []:
+                    return
+                successor = replacement(seat, attempt)
+                if successor is None:
+                    return
+                seat["reader"], retry_of = successor, attempt.get("dispatch")
+        except BaseException as exc:  # noqa: BLE001 - raised again on the entrance's own thread
+            seat["exception"], seat["failed"] = exc, True
+
+    threads = [threading.Thread(target=contextvars.copy_context().run, args=(run, seat), daemon=True)
+               for seat in seats]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    raised = next((seat["exception"] for seat in seats if "exception" in seat), None)
+    if raised is not None:
+        raise raised
+    refused = next((attempt for seat in seats for attempt in seat["attempts"] if attempt.get("refused")), None)
+    if refused is not None:
+        _emit_report(_reported_decision(context["state"], refused["refused"]).as_dict(), context["state"])
+        return None
+    return seats
+
+
+def _entry_text(reader: dict) -> str:
+    return f"{reader['vendor']}:{reader['model']}:{reader['effort']}"
+
+
+def _launch_reader(context: dict, seat: dict, retry_of: str | None) -> dict:
+    """Build one reader's tree and record, compose its prompt and launch its seat once, on its entry alone."""
+    state, decision, sha = context["state"], context["decision"], context["sha"]
+    reader = seat["reader"]
     home = _records_home(state)
     place = home / "cold-reader" / uuid.uuid4().hex
     # The reader works in its tree's folder, so that folder holds the tree alone and sits outside the records.
@@ -6190,59 +6524,65 @@ def _execute_cold_reader(state: WorkState, decision: Decision, *, dispatch_path:
     numbers = [state.issue_number] + ([state.pr["number"]] if isinstance(state.pr.get("number"), int) else [])
     try:
         metadata_path = cold_reader.build_tree(
-            source=state.holder_root, output=reading, work=work,
+            source=state.holder_root, output=reading, work=context["work"],
             producer_version=records.producer_version(), base_tip=state.pr["base"]["sha"],
-            head=sha, covered=covered, branch=branch, numbers=numbers, records_home=home, order=order)
+            head=sha, covered=context["covered"], branch=context["branch"], numbers=numbers, records_home=home,
+            order=context["order"], reader=reader, round_id=context["round"], seat=seat["seat"])
         metadata = cold_reader.load_metadata(metadata_path)
     except cold_reader.ColdReaderError as exc:
         recipient_tree.remove_tree(reading.parent)
-        refusal = replace(decision, dispatch=False, continuity=None, status="refused",
-                          reason="cold-reading-tree-refused", detail=str(exc))
-        _emit_report(_reported_decision(state, refusal).as_dict(), state)
-        return 0
+        return {"refused": replace(decision, dispatch=False, continuity=None, status="refused",
+                                   reason="cold-reading-tree-refused", detail=str(exc))}
     except OSError:
         # A tree whose record never stood can't be judged, so nothing of it is kept.
         recipient_tree.remove_tree(reading.parent)
         raise
     diff = metadata_path.with_suffix(".diff")
-    standard = (Path(__file__).resolve().parent.parent / "skills" / "authoring" / "references"
-                / "code-reasons.md").read_text("utf-8")
     place.mkdir(parents=True, exist_ok=True)
     prompt = place / "prompt.md"
     # A reread's excerpts are composed from its sealed record and the source, as its recomposition composes them.
     excerpts = (cold_reader.reading_excerpts(state.holder_root, metadata)
                 if metadata.get("excerpts") == "inline" else None)
     prompt.write_bytes(cold_reader.compose_prompt(
-        metadata, standard, diff.read_text("utf-8", errors="replace") if metadata["diff"] == "inline" else None,
-        excerpts))
-    output = records.resolved_output(None, work, "cold-reader")
-    deadline = lifecycle.current_deadline() or lifecycle.stage_deadline("cold-reader", effective_timeout)
+        metadata, context["standard"],
+        diff.read_text("utf-8", errors="replace") if metadata["diff"] == "inline" else None, excerpts))
+    output = records.resolved_output(None, context["work"], "cold-reader")
+    # The run's printed return time is the first launch's; every later launch takes the stage's whole limit from its start.
+    deadline = ((lifecycle.current_deadline() if seat["seat"] == 1 and not seat["attempts"] else None)
+                or lifecycle.stage_deadline("cold-reader", context["timeout"]))
+    vendor = reader["vendor"]
     launch_plan = _launch_plan(state, decision, resolve_comparison=False)
-    # The role's resolved vendor launches the seat, so an override moves it; staffing is judged against it.
-    vendor, vendor_source = _seat_vendor(state, "cold-reader")
+    settings = setting_resolution.LaunchSettings(
+        reader["model"], reader["effort"], reader.get("ruling") or reader["source"],
+        reader.get("ruling") or reader["source"])
+    launch_plan["vendors"][vendor] = settings.as_dict(vendor, reader["source"])
     launch_plan["primary"] = launch_plan["vendors"][vendor]
-    # A seat landing on the builder's vendor, as primary or by fallback, must record why, or no `open` can validate.
-    same_vendor = ("owner-selected-claude-implementer" if own_vendor == "claude"
+    # A seat landing on the builder's vendor must record why, or no `open` can validate.
+    same_vendor = ("owner-selected-claude-implementer" if context["own_vendor"] == "claude"
                    else "owner-selected-codex-cold-reader" if vendor == "codex"
                    else "cold-reader-fell-back-to-builder-vendor")
-    own_vendor, staffing = _seat_staffing(builder_mode(), own_vendor, vendor, same_vendor)
+    own_vendor, staffing = _seat_staffing(context["builder"], context["own_vendor"], vendor, same_vendor)
     launch_plan["fallback"] = {**launch_plan["vendors"].get(own_vendor, {"vendor": own_vendor}),
-                               **dispatch_seat.fallback_plan(vendor, own_vendor, "read"),
-                               "comparison_vendor_source": own_source}
+                               **dispatch_seat.fallback_plan(vendor, own_vendor, "read", withheld=True),
+                               "comparison_vendor_source": context["own_source"]}
+    state_pr = state.pr
+    source = "cold reader " + json.dumps({key: reader[key] for key in ("source", "place", "passed_over")},
+                                         ensure_ascii=True, sort_keys=True)
     command = [
         sys.executable, str(Path(__file__).resolve().parent / "dispatch_seat.py"),
         "--dispatch", str(prompt), "--root", str(reading),
-        "--work", work, "--stage", "cold-reader", "--output", str(output),
-        "--settings-source", vendor_source, "--settings-scope", "cold-reader",
-        "--vendor", vendor, "--own-vendor", own_vendor, "--own-vendor-source", own_source,
-        "--classification", "cold", "--requires", "read",
-        "--timeout-seconds", f"{effective_timeout:g}", *staffing,
-        "--lineage-branch", branch, *(["--lineage-pull-request", str(state.pr["number"])]
-                                      if isinstance(state.pr.get("number"), int) else []),
-        *_seat_launch_arguments(state, "cold-reader", "cold", claude_path=claude_path,
-                                codex_path=codex_path, plan=launch_plan),
+        "--work", context["work"], "--stage", "cold-reader", "--output", str(output),
+        "--settings-source", source, "--settings-scope", "cold-reader",
+        "--vendor", vendor, "--own-vendor", own_vendor, "--own-vendor-source", context["own_source"],
+        "--classification", "cold", "--requires", "read", "--no-fallback",
+        "--timeout-seconds", f"{context['timeout']:g}", *staffing,
+        "--lineage-branch", context["branch"], *(["--lineage-pull-request", str(state_pr["number"])]
+                                                 if isinstance(state_pr.get("number"), int) else []),
+        *(["--retry-of", retry_of] if retry_of else []),
+        *_seat_launch_arguments(state, "cold-reader", "cold", claude_path=context["paths"]["claude"],
+                                codex_path=context["paths"]["codex"], plan=launch_plan),
     ]
-    builder = builder_mode()
+    builder = context["builder"]
     if builder is not None:
         # A builder's reading is framed and posted from this run. Design: lib/DESIGN.md#a-builders-own-checks-and-writes
         command.extend(("--return-frame", "--launched-by-dispatch", builder["dispatch_id"],
@@ -6250,8 +6590,13 @@ def _execute_cold_reader(state: WorkState, decision: Decision, *, dispatch_path:
                         "--dispatch-origin", "entrance"))
     setting_resolution.print_plan(launch_plan, label="work")
     captured = bytearray()
-    code = _invoke_recipient(command, deadline,
-                             **({"runner": _framed_recipient_run(captured)} if builder is not None else {}))
+    try:
+        launched = _invoke_recipient(command, deadline,
+                                     **({"runner": _framed_recipient_run(captured)} if builder is not None else {}))
+    except (WorkError, lifecycle.RunTimeout, OSError) as exc:
+        launched, failure = 1, str(exc)
+    else:
+        failure = None
     frame = dispatch_seat.read_return_frame(bytes(captured)) if builder is not None else None
     if builder is not None:
         returned = frame["return"].decode("utf-8", "replace") if frame and frame.get("return") else None
@@ -6262,25 +6607,44 @@ def _execute_cold_reader(state: WorkState, decision: Decision, *, dispatch_path:
             returned = None
     errors = (["the seat returned no account"] if returned is None
               else cold_reader.account_errors(metadata, returned))
-    if builder is not None:
-        # Posted only once its form holds, so a reading refused for its form is never posted as a reading.
-        posted = {"status": "not-posted", "reason": "the reading failed its form check"}
-        if not errors:
-            held = cold_reader.tree_held(metadata, state.holder_root)
-            posted = _post_check_report(transport or GitHubREST(), state, check_report_body(
-                stage="cold-reader", frame=frame, head=sha, tree="held" if held else "changed", criterion=None,
-                declared=_declared_builder(builder)))
-        if posted["status"] in REPORT_NOT_COUNTED:
-            # A reading whose report never landed counts for nothing, so its run says so, as a composed check's does.
-            code = code or 1
-    _emit_report({
-        "schema_version": 1, "work": work, "stage": "cold-reader", "bundle": str(output),
-        "head": sha, "covered": covered, "whole": metadata["whole"], "residue": metadata["residue"],
-        "mode": metadata["mode"], "form": "fail" if errors else "pass", "form_errors": errors,
+    request = _json_object(output.with_name(output.name + ".request.json")) or {}
+    run = _json_object(output.with_name(output.name + ".run.json")) or {}
+    return {"metadata": metadata, "output": output, "returned": returned, "errors": errors, "frame": frame,
+            "code": launched, "dispatch": request.get("dispatch_id"), "reader": reader,
+            "ending": _reader_ending(run, errors, failure)}
+
+
+def _reader_ending(run: dict, errors: list[str], failure: str | None) -> str | None:
+    """How a reader ended without an account the form check takes, as the record of its replacement names it."""
+    if not errors:
+        return None
+    outcome = run.get("outcome")
+    reason = next((attempt.get("reason") for attempt in reversed(run.get("attempts") or [])
+                   if isinstance(attempt, dict) and attempt.get("reason")), None)
+    if outcome == "interrupted" or run.get("interruption_cause") == "ceiling":
+        return "timed out" + (f": {reason}" if reason else "")
+    if outcome == "unavailable":
+        return "unavailable" + (f": {reason}" if reason else "")
+    if outcome in SUCCESSFUL_BUNDLE_OUTCOMES and errors != ["the seat returned no account"]:
+        return "its account failed the form check: " + errors[0]
+    return "ended with no return" + (f" ({outcome})" if outcome else "") + (f": {failure or reason}"
+                                                                            if failure or reason else "")
+
+
+def _seat_report(seat: dict, builder: bool) -> dict:
+    """One seat's part of the stage's report: its reader, each launch it took, and its final reading's placement."""
+    final = seat["attempts"][-1]
+    metadata, returned, errors = final["metadata"], final["returned"], final["errors"]
+    return {
+        "seat": seat["seat"], "reader": final["reader"], "bundle": str(final["output"]),
+        "form": "fail" if errors else "pass", "form_errors": errors,
+        "replaced": [{"bundle": str(attempt["output"]), "dispatch": attempt.get("dispatch"),
+                      "ending": attempt["ending"]} for attempt in seat["attempts"][:-1]],
         **({} if errors else _reading_placement_report(metadata, returned)),
-        **({"check_report": posted} if builder is not None else {}),
-    }, state)
-    return code or (1 if errors else 0)
+        **({"check_report": final.get("posted") or {"status": "not-posted",
+                                                    "reason": "the reading failed its form check"}}
+           if builder else {}),
+    }
 
 
 def decide(state: WorkState, rules: dict[str, object]) -> Decision:
@@ -7716,8 +8080,8 @@ def _stage_prompt(state: WorkState, decision: Decision, root: Path | None = None
             )
     # These stages all resume the one builder, so whichever turn runs next carries the reading and is its review.
     if decision.stage in {"build", "floor", "review-disposition"}:
-        owed = _owed_cold_reading(state)
-        if owed is not None:
+        # Each reader of the round is its own reading, so each `open` travels whole in its own section.
+        for owed in _owed_cold_reading(state) or []:
             sections.append(COLD_READING_REVIEW + "\n\n--- cold reading begin ---\n" + owed.body
                             + "\n--- cold reading end ---")
     sections.append("Fetch current state only if this stage needs it:\n" + "\n".join(fetches))
@@ -12613,7 +12977,7 @@ def _recompose_reading(state: WorkState, root: Path, home: Path) -> tuple[bytes 
         return None, head, "the reading's coverage is not in the change set at its base and head"
     # Read as the launch reads its kept diff, text-mode, so the same bytes compose the same prompt.
     diff = None if metadata.get("diff") != "inline" else cold_reader.reading_diff(
-        Path(source), base, head, covered, raw=metadata.get("schema_version") == cold_reader.SCHEMA_VERSION).decode(
+        Path(source), base, head, covered, raw=metadata.get("schema_version") in cold_reader.SEALED_VERSIONS).decode(
         "utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     # A reread's excerpts come from its sealed lines and the source at its head, never from a kept file.
     excerpts = (cold_reader.reading_excerpts(Path(source), metadata)
@@ -12948,9 +13312,16 @@ def _owed_unnamed(state: WorkState, payload: dict, head: str, request: dict, *,
         elif stage == "reach":
             missing = _reach_flagged(state) and not any(entry.get("stage") == "reach" and entry.get("report")
                                                         for entry in named)
+        elif stage == "cold-reader":
+            # Each reader of the latest round posts its own report, so the record names every one of them.
+            reports = _latest_round_reports(state, before)
+            unnamed = [dispatch for dispatch in reports if not has(stage, dispatch=dispatch)]
+            listed += [{"stage": stage, "criterion": None, "row": None, "dispatch": dispatch,
+                        "reason": "owed-unnamed"} for dispatch in unnamed]
+            missing = not reports and not has(stage)
         else:
             # Readying reviewers and proof are the chain's to name at the head, and a record can't name either.
-            missing = stage == "cold-reader" and not has(stage)
+            missing = False
         if missing:
             listed.append({"stage": stage, "criterion": check.get("criterion"), "row": check.get("row"),
                            "reason": "owed-unnamed"})
@@ -12973,6 +13344,34 @@ def _owed_unnamed(state: WorkState, payload: dict, head: str, request: dict, *,
             first.setdefault(entry["row"], entry)
         listed = [entry for entry in listed if entry["row"] is None or first[entry["row"]] is entry]
     return listed
+
+
+def _latest_round_reports(state: WorkState, before: str | None = None) -> list[str]:
+    """The dispatch of each counting reading report of the latest round a builder launched, by launch, among the
+    reports posted before the comment `before` where it is given, as a ready record read later was posted.
+
+    Design: lib/DESIGN.md#the-cold-reader
+    """
+    reports = [entry for entry in (builder_checks(state) or {}).get("check_reports", [])
+               if entry.get("counts") and entry.get("stage") == "cold-reader"
+               and (before is None or str(entry.get("comment")).isdigit() and int(entry["comment"]) < int(before))]
+    if not reports:
+        return []
+    placed = {}
+    store = state.record_root or records.default_record_root()
+    for _order, _path, request, _run in lifecycle.launch_bundles(store, f"{state.repo}#{state.issue_number}",
+                                                                 {"cold-reader"}):
+        try:
+            record = cold_reader.load_metadata(cold_reader.reading_record(Path(str(request.get("root"))),
+                                                                          _records_home(state)))
+        except (OSError, cold_reader.ColdReaderError):
+            continue
+        placed[request.get("dispatch_id")] = (cold_reader.round_of(record), str(request.get("launched_at") or ""))
+    counted = [entry["dispatch"] for entry in reports if entry.get("dispatch") in placed]
+    if not counted:
+        return []
+    latest = placed[max(counted, key=lambda dispatch: placed[dispatch][1])][0]
+    return list(dict.fromkeys(dispatch for dispatch in counted if placed[dispatch][0] == latest))
 
 
 def _owed_line(recommendation: Decision) -> str:
@@ -14115,8 +14514,12 @@ def _reviewers_read_report(state: WorkState, transport: GitHubREST | None,
                 continue
             cold_launches.append(request.get("launched_at"))
         readings = _cold_readings(state)
-        # The first reading is dated by its launch alone, since its completion comes later than what it read before.
-        first_reading = ({"head": readings[0]["head"], "launched_at": readings[0]["request"].get("launched_at")}
+        # The first reading is dated by its launch alone, since its completion comes later than what it read before;
+        # of a round's readers, the earliest launched.
+        opening = (min((reading for reading in readings if cold_reader.round_of(reading["record"])
+                        == cold_reader.round_of(readings[0]["record"])),
+                       key=lambda reading: str(reading["request"].get("launched_at") or "")) if readings else None)
+        first_reading = ({"head": opening["head"], "launched_at": opening["request"].get("launched_at")}
                          if readings else
                          unknown("a cold reader was launched for this pull request, but no return of it passed the "
                                  "form check") if cold_launches else None)
