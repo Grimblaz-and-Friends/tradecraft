@@ -145,4 +145,6 @@ def test_with_no_builder_running_the_wait_says_how_the_last_one_ended(runs):
     assert code == 0, err
     [said] = lines(out, "wait| ")
     assert said.split(" ", 1)[1].startswith("no launched builder of o/r#5 is running; its latest builder launch")
-    assert said.endswith("completed, success")
+    # It names the next step as a wait's end at the builder's end does: one read of the decision.
+    ended, _, next_step = said.partition("; read the decision once: ")
+    assert ended.endswith("completed, success") and " wait " not in next_step and "lib/work.py" in next_step
