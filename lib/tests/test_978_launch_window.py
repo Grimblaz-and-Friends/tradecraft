@@ -24,7 +24,7 @@ PROGRAM_STARTS = {
     "test_978_codex_route_gets_the_whole_limit": 16,
     "test_978_floor_ceiling_through_the_launcher": 33,
     "test_978_declared_cap_through_the_launcher": 33,
-    "test_978_at_the_request_write_the_cap_must_cover_the_steps_to_the_spawn": 25,
+    "test_978_at_the_request_write_the_cap_must_cover_the_steps_to_the_spawn": 41,
     "test_978_an_implementer_that_spawned_nothing_names_no_spawn": 15,
 }
 

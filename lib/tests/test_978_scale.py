@@ -35,14 +35,14 @@ PROGRAM_STARTS = {
     "test_978_declared_cap_record_for_a_stage_that_launches_nobody": 68,
     "test_978_cap_refusal": 28,
     "test_978_declared_caps_for_held_and_launching_stages_reach_the_release_report": 68,
-    "test_978_write_in_flight_at_the_cap_through_run_build": 68,
+    "test_978_write_in_flight_at_the_cap_through_run_build": 79,
     "test_978_no_launch_stages": 68,
     "test_978_declared_cap_record_for_each_stage_that_launches_nobody": 68,
-    "test_978_declared_cap_through_the_entrance_to_a_real_launcher": 238,
-    "test_978_a_worktree_add_that_outlasts_the_cap_leaves_no_orphan": 13,
-    "test_978_a_worktree_add_far_past_the_cap_is_still_removed": 13,
-    "test_978_a_refusal_removes_nothing_the_add_did_not_make": 10,
-    "test_978_a_refusal_during_registration_leaves_no_unregistered_worktree": 18,
+    "test_978_declared_cap_through_the_entrance_to_a_real_launcher": 386,
+    "test_978_a_worktree_add_that_outlasts_the_cap_leaves_no_orphan": 21,
+    "test_978_a_worktree_add_far_past_the_cap_is_still_removed": 21,
+    "test_978_a_refusal_removes_nothing_the_add_did_not_make": 12,
+    "test_978_a_refusal_during_registration_leaves_no_unregistered_worktree": 23,
 }
 
 

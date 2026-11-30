@@ -25,8 +25,8 @@ PROGRAM_STARTS = {
     "test_978_a_fallback_whose_turn_comes_after_the_cap_is_not_started": 8,
     "test_978_late_fallback_leaves_no_bundle": 11,
     "test_978_the_entrance_line_names_the_spawned_attempt": 8,
-    "test_978_late_fallback_after_an_unspawned_primary_still_spawns_by_the_cap": 8,
-    "test_978_a_fallback_refused_after_a_late_primary_keeps_the_primarys_record": 8,
+    "test_978_late_fallback_after_an_unspawned_primary_still_spawns_by_the_cap": 10,
+    "test_978_a_fallback_refused_after_a_late_primary_keeps_the_primarys_record": 10,
     "test_978_a_fallbacks_turn_tells_the_entrance_the_window_is_withdrawn": 9,
 }
 

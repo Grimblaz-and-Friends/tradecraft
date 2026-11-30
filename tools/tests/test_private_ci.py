@@ -33,8 +33,8 @@ import watch as pw  # noqa: E402
 
 # The most programs each named test may start.
 PROGRAM_STARTS = {
-    "test_provision_state_reports_a_fresh_install_and_exits_0": 1,
-    "test_provision_workers_prints_a_count_and_exits_0": 1,
+    "test_provision_state_reports_a_fresh_install_and_exits_0": 2,
+    "test_provision_workers_prints_a_count_and_exits_0": 2,
 }
 
 

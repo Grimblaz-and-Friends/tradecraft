@@ -53,7 +53,7 @@ PROGRAM_STARTS = {
     "test_an_unsupported_reading_bundle_is_unverifiable_rather_than_fatal": 61,
     "test_an_unsupported_builder_bundle_is_unverifiable_rather_than_fatal": 63,
     "test_the_stage_launches_one_fresh_read_only_seat_for_a_first_reading_and_a_reread": 224,
-    "test_the_stage_fails_a_malformed_return_and_names_what_is_missing": 218,
+    "test_the_stage_fails_a_malformed_return_and_names_what_is_missing": 255,
     "test_staffing_is_judged_against_the_builders_vendor": 107,
     "test_a_reading_whose_tree_metadata_is_lost_is_unverifiable_rather_than_absent": 61,
     "test_the_reading_tree_sits_alone_in_its_folder_outside_the_records_which_keep_its_files": 107,

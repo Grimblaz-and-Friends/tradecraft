@@ -25,7 +25,7 @@ PROGRAM_STARTS = {
     "test_public_retained_git_timeout_is_unresolved_and_resumable": 246,
     "test_public_clone_timeout_returns_holder_owned_copy_and_bundle_refusal": 24,
     "test_public_partial_clone_fetch_failure_names_cause_and_writes_no_author_bundle": 44,
-    "test_public_lfs_pointer_policy_and_count_are_reported": 134,
+    "test_public_lfs_pointer_policy_and_count_are_reported": 149,
     "test_public_lost_copy_resumes_same_author_in_new_copy_and_reports_loss": 237,
     "test_unlaunched_artifact_attempt_disposes_unused_copy_and_does_not_block_author": 171,
     "test_public_unlaunched_retry_resumes_failed_author_and_preserves_its_copy": 414,

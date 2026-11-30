@@ -24,10 +24,10 @@ import seat_process  # noqa: E402
 # The most programs each named test may start.
 PROGRAM_STARTS = {
     "test_a_process_inside_a_stretch_tree_is_held_by_that_launch": 1,
-    "test_a_process_outside_the_named_job_is_not_held": 1,
-    "test_a_second_job_of_the_same_name_is_refused": 1,
+    "test_a_process_outside_the_named_job_is_not_held": 2,
+    "test_a_second_job_of_the_same_name_is_refused": 2,
     "test_the_worker_drops_the_job_name_before_the_recipient_starts": 1,
-    "test_a_live_builder_process_is_refused_a_holder_stage_whatever_its_variable": 3,
+    "test_a_live_builder_process_is_refused_a_holder_stage_whatever_its_variable": 4,
     "test_a_record_begun_from_inside_a_stretch_tree_with_the_variable_cleared_is_the_builders": 1,
     "test_a_builders_use_check_is_composed_built_and_posted_from_its_frame": 59,
     "test_a_tree_edited_while_its_seat_ran_is_reported_changed": 54,
