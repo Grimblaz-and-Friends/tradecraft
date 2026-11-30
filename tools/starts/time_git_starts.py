@@ -10,10 +10,10 @@ STARTS, ROUNDS = 200, 7
 base = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_TRACE")}
 root = tempfile.mkdtemp(prefix="time-git-")
 repo = os.path.join(root, "repo")
-subprocess.run(["git", "init", "-q", repo], check=True)
+subprocess.run(["git", "init", "-q", repo], stdin=subprocess.DEVNULL, check=True)
 with open(os.path.join(repo, "a.txt"), "w") as handle:
     handle.write("a\n")
-subprocess.run(["git", "-C", repo, "add", "a.txt"], check=True)
+subprocess.run(["git", "-C", repo, "add", "a.txt"], stdin=subprocess.DEVNULL, check=True)
 subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a"], check=True)
 
 
@@ -39,7 +39,7 @@ for round_number in range(ROUNDS):
             subprocess.run(["git", "status"], cwd=repo, env=env, stdin=subprocess.DEVNULL,
                            capture_output=True, check=True)
         times[arm].append((time.perf_counter() - began) * 1000 / STARTS)
-print(f"platform {sys.platform}; {subprocess.run(['git', '--version'], capture_output=True, text=True).stdout.strip()}")
+print(f"platform {sys.platform}; {subprocess.run(['git', '--version'], stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout.strip()}")
 print(f"{STARTS} starts a round, {ROUNDS} rounds, arms rotating")
 medians = {arm: statistics.median(times[arm]) for arm in arms}
 for arm in arms:
