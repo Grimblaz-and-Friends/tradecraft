@@ -26,7 +26,6 @@ PROGRAM_STARTS = {
     "test_1011_a_plan_lane_with_no_settled_plan_is_refused": 14,
     "test_1011_a_live_builder_refuses_another_handoff": 16,
     "test_1011_a_spent_handoff_is_refused": 14,
-    "test_1011_a_limit_above_the_stretch_default_needs_an_override_reason": 13,
     "test_1011_a_hand_started_builder_is_recorded_printed_and_ended": 41,
     "test_1011_a_codex_machine_builder_is_started_by_hand": 39,
     "test_1011_a_claude_builder_is_launched_detached_and_the_holder_waits_for_it": 42,
@@ -39,7 +38,8 @@ PROGRAM_STARTS = {
     "test_a_handoff_preview_prints_the_text_and_makes_nothing": 14,
     "test_the_preview_is_the_text_the_handoff_then_hands_and_the_launch_plan_the_decision_names": 40,
     "test_a_launched_stretch_records_the_source_that_chose_its_vendor": 41,
-    "test_a_resume_with_no_limit_prints_its_window_from_the_stopped_launchs_limit": 14,
+    "test_1045_a_launched_handoff_takes_no_fixed_limit_and_refuses_one_before_anything_is_made": 17,
+    "test_1045_a_resume_of_a_launch_from_before_the_lease_runs_under_its_own_lease": 14,
 }
 
 

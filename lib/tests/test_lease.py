@@ -24,6 +24,17 @@ import lease  # noqa: E402
 import dispatch_implementer as implementer  # noqa: E402
 from test_dispatch_implementer import STRETCH_SESSION, job, record  # noqa: E402,F401 - fixtures
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_an_unrenewed_lease_lapses_and_its_launcher_stops_the_builder": 38,
+    "test_a_lease_renewed_at_each_check_in_runs_past_three_renewals_unstopped": 39,
+    "test_a_hold_renews_nothing_and_the_builder_works_out_its_lease": 38,
+    "test_a_renewal_after_a_hold_keeps_the_builder_running_past_the_lapse_the_hold_left": 39,
+    "test_a_standby_past_the_lease_stops_no_builder_whose_awake_time_is_renewed": 39,
+    "test_the_holders_end_stops_a_running_builder_within_a_minute_naming_its_reason": 38,
+    "test_a_leased_launch_refuses_a_fixed_figure_and_one_its_record_doesnt_carry": 3,
+}
+
 
 class Deadline:
     reserve = 10.0

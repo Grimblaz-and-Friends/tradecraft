@@ -29,6 +29,14 @@ import route_fixture  # noqa: E402
 import route_report  # noqa: E402
 import work  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_the_release_report_lists_each_check_in_lapse_and_restart_with_its_time_reason_reading_and_outcome": 48,
+    "test_only_check_ins_on_this_change_that_wrote_a_row_are_priced_apart": 48,
+    "test_check_ins_whose_transcript_was_not_read_are_an_unknown_cost_not_a_zero": 48,
+    "test_a_builder_with_no_check_ins_lists_none_and_reads_no_transcript_for_them": 48,
+}
+
 STOOD_IN = ("GitHubREST", "_read_policy_state", "_cold_reading_decision", "_evaluate_reach", "_emit_report",
             "_current_marker", "decide", "_release_gate_status", "_merge_readiness")
 SESSION = route_fixture.HOLDER_SESSION

@@ -29,6 +29,25 @@ from test_handoff_stage import (  # noqa: E402,F401 - fixtures
 from test_route import (  # noqa: E402
     MECHANICAL, PLANNED, RULES, START, launch, post, readiness_record, with_pull_request)
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_1045_a_renewal_of_a_live_leased_builder_writes_its_lease_file_and_one_check_in_row": 40,
+    "test_1045_a_renewal_for_a_builder_whose_lease_lapsed_is_refused_and_writes_nothing": 40,
+    "test_1045_a_renewal_after_the_launcher_closed_the_lease_is_refused_and_writes_no_row": 40,
+    "test_1045_a_renewal_for_an_ended_builder_is_refused_builder_stopped": 12,
+    "test_1045_a_renewal_for_a_pre_lease_launch_is_refused_saying_it_has_no_lease": 12,
+    "test_1045_a_hand_started_builder_is_not_leased_and_nothing_renews_it": 12,
+    "test_1045_with_nothing_launched_there_is_no_builder_to_renew": 12,
+    "test_1045_a_check_in_reads_the_change_once_prints_its_reading_and_records_it": 42,
+    "test_1045_a_codex_builder_started_by_hand_keeps_its_limit_and_override": 39,
+    "test_1045_a_restart_after_a_lease_stop_delivers_the_holders_reason_to_the_builder": 14,
+    "test_1045_a_leased_wait_ends_at_each_scheduled_check_in_and_a_hold_does_not_move_it": 1,
+    "test_1045_a_leased_wait_still_ends_at_the_builders_end_and_names_the_decision": 1,
+    "test_1045_a_check_in_reads_a_stopped_launch_from_before_the_lease_and_names_its_fixed_limit": 13,
+    "test_1045_a_wait_started_after_the_builders_end_names_the_decision": 1,
+    "test_1045_a_pre_lease_wait_keeps_its_bound_and_ends_at_no_check_in": 1,
+}
+
 
 def direct(holder, *argv):
     args = work.parser().parse_args([*argv, "--repo", "o/r", "--issue", "5", "--root", str(holder),

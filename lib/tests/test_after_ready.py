@@ -31,15 +31,15 @@ PROGRAM_STARTS = {
     "test_1011_a_send_back_waits_for_the_final_pass": 13,
     "test_1011_a_send_back_does_not_wait_on_a_connected_reviewer": 41,
     "test_1011_a_stopped_record_completes_a_hand_started_record": 40,
-    "test_1011_a_stopped_builder_resumes_with_the_limit_its_resume_declares": 14,
     "test_1011_a_recovery_restart_composes_from_what_its_handoff_carried": 14,
     "test_a_restart_names_the_copy_of_the_practice_its_handoff_named_not_the_running_one": 14,
-    "test_1011_a_launched_builder_is_resumed_in_its_own_session": 15,
+    "test_1011_a_launched_builder_is_resumed_in_its_own_session": 16,
     "test_1011_each_resume_is_reported_once_and_a_send_back_is_spent_by_its_launch": 43,
     "test_1011_a_clean_ready_report_is_the_final_pass_until_the_release_report": 42,
     "test_1011_a_ready_builder_is_resumed_only_by_the_send_back_or_a_catch_up": 41,
     "test_every_launch_of_the_builder_names_the_wait_and_its_command_watches_that_launch": 40,
     "test_a_hand_started_handoff_names_no_wait_and_a_builder_is_refused_the_wait": 39,
+    "test_1045_a_stopped_builder_resumes_under_a_lease_and_refuses_a_fixed_limit": 15,
 }
 
 

@@ -29,6 +29,14 @@ import builder_wait  # noqa: E402
 import lease  # noqa: E402
 import lease_fixture  # noqa: E402
 import run_lifecycle as lifecycle  # noqa: E402
+from program_starts import may_start  # noqa: E402
+
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_the_list_names_the_six_situations": 1,
+    "test_a_tree_without_the_plugin_manifest_still_starts_a_situation": 33,
+    "test_the_powershell_environment_loads_from_a_folder_with_an_apostrophe": 1,
+}
 
 COMMANDS = ("wait", "check-in", "lease renew", "lease hold", "lease end", "decision")
 DROPPED = ("CLAUDE_CODE_SESSION_ID", "TRADECRAFT_STRETCH_DISPATCH", "TRADECRAFT_STRETCH_WORK",
@@ -185,6 +193,7 @@ PLAYS = {"healthy": (play_healthy, ("--lease-seconds", "45", "--check-in-seconds
 
 
 @pytest.fixture(scope="module")
+@may_start(580)
 def played(tmp_path_factory):
     # A short folder, since a situation's records sit several folders deep under Windows' path limit.
     base = tmp_path_factory.mktemp("lf")
