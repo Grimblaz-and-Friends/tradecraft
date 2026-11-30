@@ -10,17 +10,41 @@ from pathlib import Path, PurePosixPath
 import posixpath
 import re
 import tempfile
+import uuid
 
 import recipient_tree
 
 # A record that seals a reading's mode and judged lines carries a version an older entrance refuses, rather
-# than misreading it as a whole-file reading; a record written before readings had modes still loads.
-SCHEMA_VERSION = 2
-SCHEMA_VERSIONS = (1, 2)
+# than misreading it as a whole-file reading; a record written before readings had modes still loads. Version 3
+# adds the reader, its round and its seat, and its prompt says what each kind stands for.
+SCHEMA_VERSION = 3
+SCHEMA_VERSIONS = (1, 2, 3)
+# The versions that seal their modes and lines.
+SEALED_VERSIONS = (2, 3)
 FLAG_KINDS = (
     "cannot-tell", "missing-reason", "what-comment", "changeable-number", "history",
     "dead-end-pointer", "in-force-missing",
 )
+# Each kind's one line in the reader's instructions: the shortfall of the standard it names, so the kind an
+# acceptance repeats fits its flag.
+KIND_MEANINGS = {
+    "cannot-tell": "nothing in the reader's root says what a changed section as a whole is for or why it is that "
+                   "way, or a design document says the code does what it no longer does",
+    "missing-reason": "a line where a newcomer would ask why, and the code can't answer by itself, has no one-line "
+                      "reason; or code a design document covers, or code the change adds, doesn't open with a "
+                      "pointer to its section",
+    "what-comment": "a comment says what the code does, answers what no newcomer would ask, stands where a name or "
+                    "a structure could answer instead, repeats the pointer its file opens with, or needs more than "
+                    "one line",
+    "changeable-number": "a reason states a number that can change",
+    "history": "a reason, a heading or a design document carries history, such as an issue, a pull request, a "
+               "date, where something came from or how it used to work; or code points at a decision record or "
+               "an issue rather than at its section",
+    "dead-end-pointer": "a pointer's path or anchor names no section, or the section it names doesn't cover the "
+                        "code that points to it",
+    "in-force-missing": "the section a pointer names doesn't link a decision in force behind the code, such as one "
+                        "the change adds or supersedes",
+}
 # The standard's two gaps in a document a change's code points to: the only flags a first reading may
 # place on a document the change never touched.
 DOCUMENT_GAPS = ("in-force-missing", "dead-end-pointer")
@@ -571,12 +595,14 @@ def reading_excerpts(source: Path, metadata: dict) -> str:
 
 def build_tree(*, source: Path, output: Path, work: str, producer_version: str,
                base_tip: str, head: str, covered: list[str] | None, branch: str,
-               numbers: list[int], records_home: Path, order: dict | None = None) -> Path:
+               numbers: list[int], records_home: Path, order: dict | None = None,
+               reader: dict | None = None, round_id: str | None = None, seat: int = 1) -> Path:
     """Write the reading tree, its record and diff kept in the entrance's records; refuse one naming the branch.
 
     `order` is what the gate ordered: its mode, its covered paths and, for a reread, the lines to judge,
     the head each covered path was last read at, and the earlier flags. Without one this is a first
-    reading of `covered`, or of the whole change.
+    reading of `covered`, or of the whole change. `reader` says where its reader came from, and `round_id`
+    and `seat` place it among the readers of one reading; a reading given no round is a round of its own.
     """
     source = source.expanduser().resolve()
     output = output.expanduser().resolve()
@@ -685,6 +711,7 @@ def build_tree(*, source: Path, output: Path, work: str, producer_version: str,
         "change_set": changed, "coverage": coverage, "whole": set(selected) == set(changed),
         "files": claims, "diff": placed[DIFF_FILE], "excerpts": placed[EXCERPTS_FILE], "residue": residue,
         "verification": "raw-object-ids-match", "mode": mode, "lines": lines,
+        "reader": reader, "round": round_id or uuid.uuid4().hex, "seat": seat,
     }
     if mode != "first":
         value.update(since={path: (order.get("since") or {}).get(path) for path in selected},
@@ -752,13 +779,22 @@ def tree_held(metadata: dict, source: Path) -> bool:
 
 def mode_of(metadata: dict) -> str:
     """A reading's mode; a version 1 record read whatever it covered whole, as a first reading does."""
-    return metadata.get("mode", "first") if metadata.get("schema_version") == SCHEMA_VERSION else "first"
+    return metadata.get("mode", "first") if metadata.get("schema_version") in SEALED_VERSIONS else "first"
 
 
 def _flag_form() -> str:
+    # A version 2 reading's form, kept word for word so its prompt is still recomposed.
     return ("One line each, in the form `path:lines " + EM_DASH + " KIND " + EM_DASH + " text`, where KIND "
             "is one of " + ", ".join(f"`{kind}`" for kind in FLAG_KINDS) + ". `lines` is one line, one range, "
             "or several of either separated by commas, such as `path:12`, `path:12-18` or `path:12,40-44,97`.")
+
+
+def _flag_form_v3() -> str:
+    return ("One line each, in the form `path:lines " + EM_DASH + " KIND " + EM_DASH + " text`, where KIND "
+            "is the one of these kinds whose line names the shortfall of the standard the flag makes:\n\n"
+            + "\n".join(f"- `{kind}`: {KIND_MEANINGS[kind]}." for kind in FLAG_KINDS)
+            + "\n\n`lines` is one line, one range, or several of either separated by commas, such as `path:12`, "
+            "`path:12-18` or `path:12,40-44,97`.")
 
 
 def _compose_v1(metadata: dict, standard: str, diff_text: str | None) -> bytes:
@@ -813,9 +849,17 @@ WHY_QUESTION = ("## Why this change was made\nIts first line is exactly `Can tel
 
 
 def compose_prompt(metadata: dict, standard: str, diff_text: str | None, excerpts_text: str | None = None) -> bytes:
-    """The reader's instructions, composed by mode from the sealed record and the material regenerated for it."""
-    if metadata.get("schema_version") != SCHEMA_VERSION:
+    """The reader's instructions, composed by version and mode from the sealed record and the material regenerated
+    for it; each earlier version's are kept word for word, so a reading launched with them is still recomposed."""
+    version = metadata.get("schema_version")
+    if version not in SEALED_VERSIONS:
         return _compose_v1(metadata, standard, diff_text)
+    return _compose_sealed(metadata, standard, diff_text, excerpts_text,
+                           _flag_form() if version == 2 else _flag_form_v3())
+
+
+def _compose_sealed(metadata: dict, standard: str, diff_text: str | None, excerpts_text: str | None,
+                    flag_form: str) -> bytes:
     mode = mode_of(metadata)
     opening = (
         "You are the cold reader for one change. Perform this one reading and return your "
@@ -832,7 +876,7 @@ def compose_prompt(metadata: dict, standard: str, diff_text: str | None, excerpt
             "## Sections\nFor each changed section: its location (path and line range), what it is for, "
             "why it is that way, and where you found the reason (a code line, a design-document section "
             "or a decision record). Where you can't tell, say so.\n\n"
-            "## Flags\n" + _flag_form() + " Flag only what this change wrote: a line the diff adds or "
+            "## Flags\n" + flag_form + " Flag only what this change wrote: a line the diff adds or "
             "changes, or, where the diff only removes lines, the line just before or just after the "
             "removal, numbered as the file now stands. Older lines of a file the change only edits are not "
             "flagged, even where they fall short of the standard, and a flag on such a file names the lines it "
@@ -876,7 +920,7 @@ def compose_prompt(metadata: dict, standard: str, diff_text: str | None, excerpt
         "## Earlier flags\nOne line for each earlier flag, `F1 " + EM_DASH + " answered " + EM_DASH + " why` "
         "when the code or documents as they now stand settle its point, or `F1 " + EM_DASH + " not-answered "
         + EM_DASH + " why` when they don't. With no earlier flags, write the single word `none`.\n\n"
-        "## Flags\nNew flags only where the section on what you may flag allows. " + _flag_form() + " With no "
+        "## Flags\nNew flags only where the section on what you may flag allows. " + flag_form + " With no "
         "flags, write the single word `none`. Each flag names a file in your root, or a file the excerpts "
         "say the change deletes."
         + ("\n\n" + WHY_QUESTION if mode == "why-check" else ""))
@@ -1060,7 +1104,7 @@ def _reaches(reading: dict, path: str) -> bool:
 
 
 def _version_one(reading: dict) -> bool:
-    return reading["record"].get("schema_version") != SCHEMA_VERSION
+    return reading["record"].get("schema_version") not in SEALED_VERSIONS
 
 
 def record_lines(root: Path, reading: dict, cache: dict) -> dict[str, object] | None:
@@ -1130,12 +1174,30 @@ def placement(reading: dict, lines: dict[str, object] | None) -> list[dict]:
     return placed
 
 
+def round_of(record: dict) -> str:
+    """A reading's round: the readers launched together for one reading; one recorded before rounds is its own."""
+    return record.get("round") or record["metadata_sha256"]
+
+
+def one_model(records: list[dict]) -> bool | None:
+    """Whether a round's readers were all one model, from their sealed readers; None for a round of one.
+
+    Derived rather than sealed, because a replacement can make a round one model after its first reader's
+    record was sealed and launched.
+    """
+    readers = [record.get("reader") for record in records]
+    if len(records) < 2 or not all(isinstance(reader, dict) for reader in readers):
+        return None
+    return len({(reader.get("vendor"), reader.get("model")) for reader in readers}) == 1
+
+
 def assess(readings: list[dict], present: dict, root: Path) -> dict:
     """Judge the current change set against readings ordered oldest first, and order the next reading.
 
     Each reading carries its sealed record, its parsed account, its flags in acceptance order and the
     positions its `open` accepted. A path is unread while it has lines gained since its last reading;
-    a flag stands until a later reread judges it or the holder accepts it.
+    a flag stands until a later reread judges it or the holder accepts it. Readers of one round read side by
+    side, so none of them clears another's flag or `Can tell: no`.
     """
     changed = present["change_set"]
     cache: dict = {}
@@ -1160,7 +1222,7 @@ def assess(readings: list[dict], present: dict, root: Path) -> dict:
             # A later reading of whole files, version 1 or a first reading, that reaches its path has judged it
             # again, so the flag needs no verdict of its own.
             if any(mode_of(later["record"]) == "first" and _reaches(later, flag["path"])
-                   for later in readings[index + 1:]):
+                   and round_of(later["record"]) != round_of(reading["record"]) for later in readings[index + 1:]):
                 continue
             # Nothing in the change reaches it any more, so the reading of what changed answers for it.
             if flag["path"] not in reachable:
@@ -1214,11 +1276,12 @@ def assess(readings: list[dict], present: dict, root: Path) -> dict:
                 found = gained(lines, earlier.get(earlier_path, []), between.get(path), same_blob=same_blob)
         if found:
             unread[path] = found
-    said_no = [index for index, reading in enumerate(readings) if reading["account"]["can_tell"] is False]
     # A reread narrower than the change answers only for the files it read.
-    standing_no = bool(said_no) and not any(
-        reading["account"]["can_tell"] is True and set(changed) <= set(reading["coverage"])
-        for reading in readings[said_no[-1] + 1:])
+    standing_no = any(
+        reading["account"]["can_tell"] is False and not any(
+            later["account"]["can_tell"] is True and set(changed) <= set(later["coverage"])
+            and round_of(later["record"]) != round_of(reading["record"]) for later in readings[index + 1:])
+        for index, reading in enumerate(readings))
     earlier_flags = [{"id": f"F{number}", "reading": flag["digest"], "position": flag["position"],
                       "path": flag["path"], "lines": flag.get("lines"), "kind": flag["kind"], "text": flag["text"]}
                      for number, flag in enumerate(standing, 1)]
@@ -1248,7 +1311,7 @@ def lines_hold(metadata: dict, root: Path) -> bool:
     they are recomputed first. A reread's judged lines are its order's, bound by the excerpts its dispatch
     carries, so for one only the change's lines and the lengths are recomputed.
     """
-    if metadata.get("schema_version") != SCHEMA_VERSION:
+    if metadata.get("schema_version") not in SEALED_VERSIONS:
         return True
     try:
         now = change_lines(root, metadata["base"], metadata["head"])

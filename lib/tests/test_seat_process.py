@@ -177,7 +177,8 @@ def test_slow_output_recording_cannot_extend_the_absolute_cleanup_deadline(tmp_p
     monkeypatch.setattr(process.subprocess, "Popen", lambda *_a, **_k: Child())
     monkeypatch.setattr(process.queue, "Queue", Events)
     monkeypatch.setattr(process.threading, "Thread", lambda **_k: SimpleNamespace(start=lambda: None))
-    monkeypatch.setattr(process, "Descendants", lambda: SimpleNamespace(kill=lambda: None, finish=lambda *_: True))
+    monkeypatch.setattr(process, "Descendants", lambda: SimpleNamespace(kill=lambda: None, finish=lambda *_: True,
+                                                                         spawn=lambda start: start()))
 
     def recording(*_args):
         current[0] += 0.1
@@ -213,7 +214,8 @@ def test_slow_recording_does_not_renew_timeout_cleanup(tmp_path, monkeypatch):
     monkeypatch.setattr(process.subprocess, "Popen", lambda *_a, **_k: Child())
     monkeypatch.setattr(process.queue, "Queue", Events)
     monkeypatch.setattr(process.threading, "Thread", lambda **_k: SimpleNamespace(start=lambda: None))
-    monkeypatch.setattr(process, "Descendants", lambda: SimpleNamespace(kill=lambda: None, finish=lambda *_: True))
+    monkeypatch.setattr(process, "Descendants", lambda: SimpleNamespace(kill=lambda: None, finish=lambda *_: True,
+                                                                         spawn=lambda start: start()))
 
     def recording(*_args):
         current[0] += 0.1
@@ -622,3 +624,22 @@ def test_duplex_send_and_close_are_one_ordered_transition(monkeypatch):
     assert list(source.chunks()) == [b"accepted"]
     with pytest.raises(OSError, match="closed"):
         source.send(b"after close")
+
+
+def test_two_containments_run_side_by_side_leave_each_others_child_alone(tmp_path):
+    # Two seats launched at once from one process: the one that ends first must not stop the other's child.
+    import threading
+    results = {}
+
+    def run(name, seconds):
+        results[name] = process.run_process(
+            [sys.executable, "-c", f"import time; time.sleep({seconds}); print('{name} done')"],
+            input=b"", cwd=tmp_path, timeout=60)
+
+    threads = [threading.Thread(target=run, args=("short", 0.2)), threading.Thread(target=run, args=("long", 2))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert (results["short"].returncode, results["long"].returncode) == (0, 0)
+    assert results["long"].stdout.strip() == b"long done"

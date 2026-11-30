@@ -176,7 +176,7 @@ for line in sys.stdin.buffer:
 
 
 def native_arm(base, root, argv, intent, *, name, resume=None):
-    args = Namespace(root=root, model="gpt-6.1-sol", effort="low", resume=resume)
+    args = Namespace(root=root, model="gpt-6.2-sol", effort="low", resume=resume)
     observed = environment.unknown("not observed", vendor="codex")
     prompt = b"List skills and any tc886 canary MCP tools supplied in standing context. Do not use tools, agents or write anything."
     exchange = native.NativeTurn(args=args, prompt=prompt, intent=intent,
@@ -446,7 +446,7 @@ def claude_mods(base, root):
 def legacy_resume(base, root):
     executable = resolve_command("codex", None)
     argv = [*executable, "exec", "--approve-for-me", "--json", "--color", "never",
-        "--model", "gpt-6.1-sol", "-c", 'model_reasoning_effort="low"', "--cd", str(root), "-"]
+        "--model", "gpt-6.2-sol", "-c", 'model_reasoning_effort="low"', "--cd", str(root), "-"]
     seed = run_process(argv, input=b"Reply LEGACY-SEED. Use no tools, agents or writes.",
                        cwd=root, timeout=240)
     parsed = launcher.records.codex_stream_result(seed.stdout)
@@ -701,7 +701,7 @@ def main():
     # A bound case proves the check only on the writes the model attempts, so it needs a model that
     # runs each instructed command as written; a case's summary lists what was attempted and refused,
     # so check it for a skipped arm. The default is the small, fast model; --model compares another.
-    parser.add_argument("--model", default="claude-haiku-4-5", help="the write-bound cases only")
+    parser.add_argument("--model", default="claude-haiku-5-5", help="the write-bound cases only")
     args = parser.parse_args()
     base = args.base or Path(tempfile.mkdtemp(prefix="tc886-build-check-"))
     base.mkdir(exist_ok=True)

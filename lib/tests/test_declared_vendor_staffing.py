@@ -207,18 +207,22 @@ def test_the_launcher_takes_any_declared_vendor_lower_cased_and_never_falls_back
 
 # --- a builder's cold reading, staffed the same way -----------------------------------------------------
 
-from test_cold_reader import change, clean  # noqa: E402,F401
+from test_cold_reader import change, clean, reader_list, seat_outputs  # noqa: E402,F401
 
 
 def builder_reading(change, monkeypatch, capfd, declared, form_fails=False):
     """A builder runs a whole `run cold-reader`: one started by hand declaring ``declared``, or with None a launched
-    Claude builder. Returns its seat's command, its request and run records, and its posted report's marker."""
+    Claude builder. Returns, for each of its readers, the seat's command, its request and run records, and its posted
+    report's marker."""
     import preflight
+    import threading
     import run_lifecycle as lifecycle
+    # One Claude entry on the machine's list, so both readers read on Claude and the stand-in answers both.
+    reader_list("claude:claude-opus-5-5:xhigh")
     scenario = change.tmp / "scenario.json"
     scenario.write_text(json.dumps({"claude": {"message": "No account." if form_fails else clean()}}),
                         encoding="utf-8")
-    output = change.store / "seat-reading" / "result.md"
+    outputs = seat_outputs(change, monkeypatch)
     # The entrance resolves each vendor before launch, so a machine without either CLI still reaches the stand-in.
     monkeypatch.setattr(work, "_runtime_argument", lambda vendor, _explicit=None: [f"--{vendor}", str(STAND_IN)])
     monkeypatch.setattr(dispatch_seat, "resolve_command", lambda vendor, _explicit: [
@@ -226,19 +230,22 @@ def builder_reading(change, monkeypatch, capfd, declared, form_fails=False):
     monkeypatch.setattr(dispatch_seat.records, "runtime_version", lambda *_: "fixture-cli 1.0")
     monkeypatch.setattr(dispatch_seat, "is_windows", lambda: False)
     commands = []
+    # Each reader's seat runs on its own thread; one at a time here, since each reads the one captured stdout.
+    serial = threading.Lock()
 
     def invoke(command, deadline, runner=None):
-        commands.append(command)
-        code = dispatch_seat.run_dispatch(dispatch_seat.parser().parse_args(
-            [*command[2:], "--invocation-started-monotonic", str(deadline.started)]))
-        runner.extend(capfd.readouterr().out.encode("utf-8"))
-        return code
+        with serial:
+            commands.append(command)
+            capfd.readouterr()
+            code = dispatch_seat.run_dispatch(dispatch_seat.parser().parse_args(
+                [*command[2:], "--invocation-started-monotonic", str(deadline.started)]))
+            runner.extend(capfd.readouterr().out.encode("utf-8"))
+            return code
 
     monkeypatch.setattr(work, "_framed_recipient_run", lambda captured: captured)
     monkeypatch.setattr(work, "_invoke_recipient", invoke)
     # A builder's reading takes its comparison vendor from its own record, never a completed bundle.
     monkeypatch.setattr(work, "_producer_vendor", lambda *_a, **_k: pytest.fail("read a completed producer bundle"))
-    monkeypatch.setattr(work.records, "resolved_output", lambda *_a: output)
     fixture = change.state()
     work.validate_marker_claims(fixture)
     if declared is None:
@@ -273,12 +280,14 @@ def builder_reading(change, monkeypatch, capfd, declared, form_fails=False):
                     claude_path=None, codex_path=None, transport=Posting()) == (1 if form_fails else 0)
     finally:
         work._BUILDER.reset(token)
-    [command] = commands
+    assert commands
     if form_fails:
         return posts
-    [body] = posts
-    return (command, json.loads(output.with_name("result.md.request.json").read_bytes()),
-            json.loads(output.with_name("result.md.run.json").read_bytes()), body.split("\n\n", 1)[0])
+    assert len(posts) == len(outputs) == len(commands) == 2
+    by_output = {option(command, "--output"): command for command in commands}
+    markers = {post.split("\n\n", 1)[0] for post in posts}
+    return [(by_output[str(output)], json.loads(output.with_name("result.md.request.json").read_bytes()),
+             json.loads(output.with_name("result.md.run.json").read_bytes()), markers) for output in outputs]
 
 
 @pytest.mark.cold_reading
@@ -288,16 +297,17 @@ def builder_reading(change, monkeypatch, capfd, declared, form_fails=False):
     ("codex", "codex", "qualified", None)])
 def test_a_hand_builders_cold_reading_is_staffed_against_its_declared_vendor(
         change, monkeypatch, capfd, declared, compared, status, reason):
-    command, request, run, marker = builder_reading(change, monkeypatch, capfd, declared)
-    assert option(command, "--vendor") == "claude" and option(command, "--own-vendor") == compared
-    # Passed whatever the vendors, so a seat that falls back to the declared vendor is degraded for it.
-    assert option(command, "--same-vendor-reason") == "declared-builder-vendor"
-    assert option(command, "--builder-vendor-source") == "declared"
-    assert request["builder_vendor_source"] == "declared" and request["comparison_vendor"] == compared
-    assert (run["actual_vendor"], run["staffing_status"]) == ("claude", status)
-    assert run["staffing_qualification"]["same_vendor_reason"] == reason
-    assert "stage=cold-reader" in marker and "builder_vendor=declared" in marker
-    assert f"staffing_status={status}" in marker and ("same_vendor_reason=" in marker) is (reason is not None)
+    for command, request, run, markers in builder_reading(change, monkeypatch, capfd, declared):
+        assert option(command, "--vendor") == "claude" and option(command, "--own-vendor") == compared
+        # Passed whatever the vendors, so a seat landing on the declared vendor is degraded for it.
+        assert option(command, "--same-vendor-reason") == "declared-builder-vendor"
+        assert option(command, "--builder-vendor-source") == "declared"
+        assert request["builder_vendor_source"] == "declared" and request["comparison_vendor"] == compared
+        assert (run["actual_vendor"], run["staffing_status"]) == ("claude", status)
+        assert run["staffing_qualification"]["same_vendor_reason"] == reason
+        marker = next(marker for marker in markers if f"dispatch={request['dispatch_id']}" in marker)
+        assert "stage=cold-reader" in marker and "builder_vendor=declared" in marker
+        assert f"staffing_status={status}" in marker and ("same_vendor_reason=" in marker) is (reason is not None)
 
 
 @pytest.mark.cold_reading
@@ -308,9 +318,9 @@ def test_a_builders_reading_refused_for_its_form_is_never_posted(change, monkeyp
 @pytest.mark.cold_reading
 def test_a_launched_claude_builders_cold_reading_keeps_the_owner_selected_reason_without_the_fields(
         change, monkeypatch, capfd):
-    command, request, run, marker = builder_reading(change, monkeypatch, capfd, None)
-    assert option(command, "--vendor") == "claude" and option(command, "--own-vendor") == "claude"
-    assert option(command, "--same-vendor-reason") == "owner-selected-claude-implementer"
-    assert "--builder-vendor-source" not in command and "builder_vendor_source" not in request
-    assert run["staffing_qualification"]["same_vendor_reason"] == "owner-selected-claude-implementer"
-    assert "builder_vendor=" not in marker
+    for command, request, run, markers in builder_reading(change, monkeypatch, capfd, None):
+        assert option(command, "--vendor") == "claude" and option(command, "--own-vendor") == "claude"
+        assert option(command, "--same-vendor-reason") == "owner-selected-claude-implementer"
+        assert "--builder-vendor-source" not in command and "builder_vendor_source" not in request
+        assert run["staffing_qualification"]["same_vendor_reason"] == "owner-selected-claude-implementer"
+        assert not any("builder_vendor=" in marker for marker in markers)

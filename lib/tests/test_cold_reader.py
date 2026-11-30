@@ -107,7 +107,7 @@ def test_prompt_carries_the_standard_and_the_account_form(repository):
 def test_a_first_reading_is_told_to_flag_only_what_the_change_wrote(repository):
     metadata = cold_reader.load_metadata(build(repository))
     prompt = cold_reader.compose_prompt(metadata, "S", "d").decode("utf-8")
-    assert metadata["mode"] == "first" and metadata["schema_version"] == 2
+    assert metadata["mode"] == "first" and metadata["schema_version"] == 3
     for sentence in ("Flag only what this change wrote: a line the diff adds or changes",
                      "the line just before or just after the removal",
                      "Older lines of a file the change only edits are not flagged",
@@ -683,19 +683,47 @@ def test_an_unsupported_builder_bundle_is_unverifiable_rather_than_fatal(change)
     assert decision.reason == "cold-reading-unverifiable" and broken.stem.split(".")[0] in decision.detail
 
 
+def seat_outputs(change, monkeypatch, name="seat-reading"):
+    """A new output for each launch, as the store gives one, kept in launch order."""
+    import threading
+    made, lock = [], threading.Lock()
+
+    def resolved(output, *_args):
+        # The seat launcher resolves the output it was given, which is kept as given.
+        if output is not None:
+            return Path(output).absolute()
+        # Seats launch on their own threads, so each takes its number under the lock.
+        with lock:
+            path = change.store / f"{name}-{len(made) + 1}" / "result.md"
+            made.append(path)
+        return path
+    monkeypatch.setattr(work.records, "resolved_output", resolved)
+    return made
+
+
+def reader_list(*entries):
+    """The machine's reader list, set as the owner sets it."""
+    path = Path.home() / ".tradecraft" / "reader-list"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(entry + "\n" for entry in entries), encoding="utf-8")
+    return path
+
+
 def run_stage(change, monkeypatch, capsys, returned, builder="claude"):
-    captured = {}
-    output = change.tmp / ("seat-" + str(change.readings)) / "result.md"
+    captured = {"commands": []}
 
     def invoke(command, _deadline):
-        captured["command"] = command
+        captured["commands"].append(command)
+        output = Path(option(command, "--output"))
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(returned, encoding="utf-8")
         return 0
 
     monkeypatch.setattr(work, "_invoke_recipient", invoke)
+    monkeypatch.setattr(work, "_runtime_argument", lambda vendor, _explicit=None: [f"--{vendor}", "fixture-cli"])
+    monkeypatch.setattr(dispatch_seat, "is_windows", lambda: False)
     monkeypatch.setattr(work, "_producer_vendor", lambda *_a, **_k: (builder, "fixture build bundle"))
-    monkeypatch.setattr(work.records, "resolved_output", lambda *_a: output)
+    seat_outputs(change, monkeypatch, "seat-" + str(change.readings))
     fixture = change.state()
     work.validate_marker_claims(fixture)
     decision = work.Decision("cold-reader", True, work._named_continuity(
@@ -704,7 +732,10 @@ def run_stage(change, monkeypatch, capsys, returned, builder="claude"):
     code = work._execute_cold_reader(fixture, decision, dispatch_path=None, tree_metadata=None,
                                      timeout_seconds=600, claude_path=None, codex_path=None)
     report = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")][-1]
-    return code, captured["command"], decision, report
+    # The commands in seat order, since the seats launch together and either may start first.
+    commands = sorted(captured["commands"], key=lambda command: json.loads(
+        option(command, "--settings-source").removeprefix("cold reader "))["place"] or 0)
+    return code, commands[0] if commands else None, decision, report
 
 
 def option(command, name):
@@ -790,6 +821,9 @@ def test_a_reading_whose_record_cannot_be_written_leaves_no_tree_or_diff(change,
 
     monkeypatch.setattr(cold_reader.recipient_tree, "write_record", write_record)
     monkeypatch.setattr(work, "_producer_vendor", lambda *_a, **_k: ("claude", "fixture build bundle"))
+    # Every reader can launch, so the readers are picked whatever CLI this machine has, and the tree is built.
+    monkeypatch.setattr(work, "_runtime_argument", lambda vendor, _explicit=None: [f"--{vendor}", "fixture-cli"])
+    monkeypatch.setattr(dispatch_seat, "is_windows", lambda: False)
     monkeypatch.setattr(work, "_invoke_recipient", lambda *_a: pytest.fail("no seat may launch"))
     fixture = change.state()
     work.validate_marker_claims(fixture)
@@ -922,7 +956,9 @@ def test_an_override_moves_the_reader_to_its_vendor_and_staffing_follows(change,
     monkeypatch.setattr(work.setting_resolution, "print_plan", lambda plan, label: plans.append(plan))
     _code, command, _decision, _report = run_stage(change, monkeypatch, capsys, clean(), builder=builder)
     assert option(command, "--vendor") == "codex" and option(command, "--codex-model") == "override-model"
-    assert plans[-1]["primary"]["vendor"] == "codex" and plans[-1]["fallback"]["vendor"] == builder
+    # The override reads first; its seat is staffed against the builder, whose vendor no reader falls back to.
+    assert any(plan["primary"]["vendor"] == "codex" and plan["fallback"]["vendor"] == builder
+               and plan["fallback"]["eligible"] is False for plan in plans)
     assert option(command, "--same-vendor-reason") == reason
     fixture = change.state()
     work.validate_marker_claims(fixture)
@@ -1069,13 +1105,13 @@ def test_a_builder_turn_that_returned_nothing_is_not_the_readings_review(change)
 
 
 @pytest.mark.cold_reading
-def test_a_launch_that_falls_back_onto_a_codex_builder_reaches_the_gate_as_a_reading_an_open_validates(
+def test_a_reader_that_cannot_sign_in_is_replaced_and_both_readings_reach_the_gate_as_readings_opens_validate(
         change, monkeypatch, capsys):
-    # The seam runs for real: the entrance's command, the seat's fallback and its record, then the gate.
+    # The seam runs for real: the entrance's commands, each seat's record, the replacements, then the gate.
     scenario = change.tmp / "scenario.json"
     scenario.write_text(json.dumps({"claude": {"message": "Not logged in"}, "codex": {"message": clean()}}),
                         encoding="utf-8")
-    output = change.store / "seat-reading" / "result.md"
+    outputs = seat_outputs(change, monkeypatch)
     stand_in = Path(__file__).resolve().parent / "seat_cli.py"
     # The entrance resolves each vendor before launch, so a machine without either CLI still reaches the stand-in.
     monkeypatch.setattr(work, "_runtime_argument", lambda vendor, _explicit=None: [f"--{vendor}", str(stand_in)])
@@ -1086,29 +1122,38 @@ def test_a_launch_that_falls_back_onto_a_codex_builder_reaches_the_gate_as_a_rea
     monkeypatch.setattr(work, "_invoke_recipient",
                         lambda command, _deadline: dispatch_seat.run_dispatch(dispatch_seat.parser().parse_args(command[2:])))
     monkeypatch.setattr(work, "_producer_vendor", lambda *_a, **_k: ("codex", "fixture build bundle"))
-    monkeypatch.setattr(work.records, "resolved_output", lambda *_a: output)
     fixture = change.state()
     work.validate_marker_claims(fixture)
     decision = work.Decision("cold-reader", True, "fresh", "holder-named-stage")
     capsys.readouterr()
     assert work._execute_cold_reader(fixture, decision, dispatch_path=None, tree_metadata=None,
                                      timeout_seconds=600, claude_path=None, codex_path=None) == 0
-    run = json.loads(output.with_name("result.md.run.json").read_text("utf-8"))
-    assert (run["requested_vendor"], run["actual_vendor"], run["staffing_status"]) == ("claude", "codex", "degraded")
-    reason = run["staffing_qualification"]["same_vendor_reason"]
-    assert reason == "cold-reader-fell-back-to-builder-vendor"
-    request = json.loads(output.with_name("result.md.request.json").read_text("utf-8"))
-    assert (request["lineage_branch"], request["lineage_pull_request"]) == (BRANCH, fixture.pr["number"])
+    runs = {path: json.loads(path.with_name("result.md.run.json").read_text("utf-8")) for path in outputs}
+    # Each list reader runs one attempt, never falling back onto the builder's vendor.
+    assert all(len(run["attempts"]) == 1 for run in runs.values())
+    succeeded = [path for path, run in runs.items() if run["outcome"] == "success"]
+    assert [runs[path]["actual_vendor"] for path in succeeded] == ["codex", "codex"]
+    # Both Claude entries failed to sign in, so the surviving Codex reader's entry read in seat 1's place.
+    assert sorted(run["outcome"] for run in runs.values()) == ["success", "success", "unavailable", "unavailable"]
+    reason = runs[succeeded[0]]["staffing_qualification"]["same_vendor_reason"]
+    assert reason == "owner-selected-codex-cold-reader"
     readings = work._cold_readings(change.state())
-    assert [reading["id"] for reading in readings] == [str(output.with_name("result.md.run.json"))]
-    returned = readings[0]["return"]
-    change.post(f"<!-- tradecraft:cold-reading:v1 head={change.head} status=open staffing_status=degraded "
-                f"same_vendor_reason={reason} -->\n\n" + returned + "\n")
-    # The seat completes on the real clock, so the comment is dated after it.
-    change.comments[-1]["created_at"] = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    assert sorted(str(reading["id"]) for reading in readings) == sorted(
+        str(path.with_name("result.md.run.json")) for path in succeeded)
+    assert cold_reader.one_model([reading["record"] for reading in readings]) is True
+    replaced = next(reading for reading in readings if reading["record"]["seat"] == 1)
+    assert [item["reason"].split(":")[0] for item in replaced["record"]["reader"]["passed_over"]] == [
+        "unavailable", "unavailable"]
+    assert replaced["request"]["retry_of"]
+    for reading in readings:
+        change.post(f"<!-- tradecraft:cold-reading:v1 head={change.head} status=open staffing_status=degraded "
+                    f"same_vendor_reason={reason} -->\n{work._reader_label(reading)}\n\n" + reading["return"] + "\n")
+        # The seat completes on the real clock, so the comment is dated after it.
+        change.comments[-1]["created_at"] = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
     opened = change.state()
     work.validate_marker_claims(opened)
-    assert [m.attributes["status"] for m in opened.markers if m.name == "cold-reading"] == ["open"]
+    assert [m.attributes["status"] for m in opened.markers if m.name == "cold-reading"] == ["open", "open"]
+    assert len(work._opened_readings(opened, work._cold_readings(opened))) == 2
 
 
 def test_the_design_section_the_new_code_points_at_names_its_decisions():
@@ -1394,7 +1439,9 @@ def test_978_a_cold_reader_started_by_the_entrance_gets_the_whole_limit(change, 
     import run_lifecycle as lifecycle
     scenario = change.tmp / "scenario.json"
     scenario.write_text(json.dumps({"claude": {"message": clean()}}), encoding="utf-8")
-    output = change.store / "seat-reading" / "result.md"
+    outputs = seat_outputs(change, monkeypatch)
+    # One entry on the machine's list, so both seats read on it and the stand-in answers both.
+    reader_list("claude:claude-opus-5-5:xhigh")
     stand_in = Path(__file__).resolve().parent / "seat_cli.py"
     monkeypatch.setattr(work, "_runtime_argument", lambda vendor, _explicit=None: [f"--{vendor}", str(stand_in)])
     monkeypatch.setattr(dispatch_seat, "resolve_command", lambda vendor, _explicit: [
@@ -1410,7 +1457,6 @@ def test_978_a_cold_reader_started_by_the_entrance_gets_the_whole_limit(change, 
             [*command[2:], "--invocation-started-monotonic", str(deadline.started)]))
     monkeypatch.setattr(work, "_invoke_recipient", invoke)
     monkeypatch.setattr(work, "_producer_vendor", lambda *_a, **_k: ("codex", "fixture build bundle"))
-    monkeypatch.setattr(work.records, "resolved_output", lambda *_a: output)
     fixture = change.state()
     work.validate_marker_claims(fixture)
     # The entrance spent 500 seconds before it launched the reader.
@@ -1420,12 +1466,13 @@ def test_978_a_cold_reader_started_by_the_entrance_gets_the_whole_limit(change, 
             assert work._execute_cold_reader(fixture, work.Decision("cold-reader", True, "fresh", "holder-named-stage"),
                                              dispatch_path=None, tree_metadata=None, timeout_seconds=1800,
                                              claude_path=None, codex_path=None) == 0
-    [command] = commands
-    assert command[command.index("--timeout-seconds") + 1] == "1800"
-    request = json.loads(output.with_name("result.md.request.json").read_text("utf-8"))
-    assert request["recipient_allocation_seconds"] == 1800
-    run = json.loads(output.with_name("result.md.run.json").read_text("utf-8"))
-    assert run["attempts"][0]["allocation_seconds"] >= 1799
+    assert len(commands) == len(outputs) == 2
+    for command, output in zip(commands, outputs):
+        assert command[command.index("--timeout-seconds") + 1] == "1800"
+        request = json.loads(output.with_name("result.md.request.json").read_text("utf-8"))
+        assert request["recipient_allocation_seconds"] == 1800
+        run = json.loads(output.with_name("result.md.run.json").read_text("utf-8"))
+        assert run["attempts"][0]["allocation_seconds"] >= 1799
 
 
 def _builder_reading(change, monkeypatch, capfd, *, window=None, failing_posts=False):
@@ -1435,7 +1482,8 @@ def _builder_reading(change, monkeypatch, capfd, *, window=None, failing_posts=F
     import run_lifecycle as lifecycle
     scenario = change.tmp / "scenario.json"
     scenario.write_text(json.dumps({"claude": {"message": clean()}}), encoding="utf-8")
-    output = change.store / "seat-reading" / "result.md"
+    outputs = seat_outputs(change, monkeypatch)
+    reader_list("claude:claude-opus-5-5:xhigh")
     stand_in = Path(__file__).resolve().parent / "seat_cli.py"
     monkeypatch.setattr(work, "_runtime_argument", lambda vendor, _explicit=None: [f"--{vendor}", str(stand_in)])
     monkeypatch.setattr(dispatch_seat, "resolve_command", lambda vendor, _explicit: [
@@ -1445,21 +1493,25 @@ def _builder_reading(change, monkeypatch, capfd, *, window=None, failing_posts=F
     launch = {"dispatch_id": "a" * 32, "session_id": "s", "request": "r"}
     monkeypatch.setattr(launch_tree, "stretch_holding", lambda store: launch_tree.Holding("held", launch))
     commands = []
+    import threading
+    # The two seats run on their own threads; one at a time here, since each reads the one captured stdout.
+    serial = threading.Lock()
 
     def invoke(command, deadline, runner=None):
         # The seat runs in this process; its stdout reaches the entrance as the framed runner keeps it.
-        commands.append(command)
-        args = dispatch_seat.parser().parse_args(
-            [*command[2:], "--invocation-started-monotonic", str(deadline.started)])
-        code = dispatch_seat.run_dispatch(args)
-        runner.extend(capfd.readouterr().out.encode("utf-8"))
-        return code
+        with serial:
+            commands.append(command)
+            capfd.readouterr()
+            args = dispatch_seat.parser().parse_args(
+                [*command[2:], "--invocation-started-monotonic", str(deadline.started)])
+            code = dispatch_seat.run_dispatch(args)
+            runner.extend(capfd.readouterr().out.encode("utf-8"))
+            return code
 
     # The runner the entrance makes is its captured buffer here, which invoke fills.
     monkeypatch.setattr(work, "_framed_recipient_run", lambda captured: captured)
     monkeypatch.setattr(work, "_invoke_recipient", invoke)
     monkeypatch.setattr(work, "_producer_vendor", lambda *_a, **_k: ("codex", "fixture build bundle"))
-    monkeypatch.setattr(work.records, "resolved_output", lambda *_a: output)
     fixture = change.state()
     work.validate_marker_claims(fixture)
     posts = []
@@ -1483,7 +1535,7 @@ def _builder_reading(change, monkeypatch, capfd, *, window=None, failing_posts=F
     if window is not None:
         with window(fixture) as opened_window:
             code = stage()
-        return commands, output, posts, code, opened_window
+        return commands, outputs, posts, code, opened_window
     # A builder's reading takes its comparison vendor from its own launch's request record.
     from comparison_window import held_builder, stretch_launch
     launch = stretch_launch(change.tmp / "launch-store", root=change.tmp, vendor="codex")
@@ -1493,19 +1545,22 @@ def _builder_reading(change, monkeypatch, capfd, *, window=None, failing_posts=F
         code = stage()
     finally:
         work._BUILDER.reset(token)
-    return commands, output, posts, code, None
+    return commands, outputs, posts, code, None
 
 
 @pytest.mark.cold_reading
 def test_1011_a_builders_reading_records_its_builder_and_posts_from_its_frame(change, monkeypatch, capfd):
-    commands, output, posts, _code, _window = _builder_reading(change, monkeypatch, capfd)
-    [command] = commands
-    assert "--return-frame" in command and command[command.index("--dispatch-origin") + 1] == "entrance"
-    request = json.loads(output.with_name("result.md.request.json").read_text("utf-8"))
-    assert request["launched_by"]["dispatch_id"] == "a" * 32 and request["dispatch_origin"] == "entrance"
-    (endpoint, body), = posts
-    # The stand-in seat writes its capture into its root, so the second check reads the tree changed.
-    assert "stage=cold-reader" in body and "tree=changed" in body
+    commands, outputs, posts, _code, _window = _builder_reading(change, monkeypatch, capfd)
+    assert len(commands) == len(outputs) == 2
+    for command, output in zip(commands, outputs):
+        assert "--return-frame" in command and command[command.index("--dispatch-origin") + 1] == "entrance"
+        request = json.loads(output.with_name("result.md.request.json").read_text("utf-8"))
+        assert request["launched_by"]["dispatch_id"] == "a" * 32 and request["dispatch_origin"] == "entrance"
+    # Each reader's report is posted on its own.
+    assert len(posts) == 2
+    for _endpoint, body in posts:
+        # The stand-in seat writes its capture into its root, so the second check reads the tree changed.
+        assert "stage=cold-reader" in body and "tree=changed" in body
 
 
 @pytest.mark.cold_reading
