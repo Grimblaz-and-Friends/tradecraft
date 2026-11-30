@@ -24,6 +24,8 @@ jobs:
       - name: Packaging lint
         run: python tools/lint.py
       - name: Tests
+        env:
+          TRADECRAFT_RECORD_STARTS: ${{ runner.temp }}/starts
         # `-n auto` because the suite is overwhelmingly waiting on subprocesses
         # rather than computing: about nine tenths of its wall is inside
         # `subprocess`, and almost all of that is `git` starting up, which costs
@@ -41,3 +43,9 @@ jobs:
         run: |
           python -m pip install -r requirements-dev.txt
           python -m pytest -p tools.starts.checker tools/tests skills lib/tests -q -n auto --dist loadfile
+      - name: Recorded starts (temporary, removed before ready)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: starts-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ runner.temp }}/starts
