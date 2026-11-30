@@ -6,6 +6,7 @@ Pricing a run from the shipped and repository price files. Design: lib/DESIGN.md
 from __future__ import annotations
 
 import argparse
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -2085,7 +2086,8 @@ def _hand_started_builder(log: Path, vendor: str | None, start: datetime | None,
 
 def route_split(*, holder_replies: list[dict], start: datetime | None, builder_bundles: list,
                 seat_bundles: list, hand_usage_log: Path | str | None = None, hand_vendor: str | None = None,
-                rates=None, claude_projects: Path | None = None) -> dict[str, dict]:
+                rates=None, claude_projects: Path | None = None,
+                apart: Collection[str] = ()) -> dict[str, dict]:
     """Three list-price figures for a stretch: the holder before it began, the holder after, the builder.
 
     holder_replies: reply-ledger entries as a transcript holder close keeps them, ``row["holder"]["replies"]``
@@ -2104,6 +2106,8 @@ def route_split(*, holder_replies: list[dict], start: datetime | None, builder_b
         the Claude configuration in force names when omitted. Each local Claude builder launch, fresh or
         resumed, is priced by the replies its own stdout stream names, at the usage that transcript records
         for them; a stream or transcript that cannot be read leaves the builder figure unknown.
+    apart: the ids of holder replies priced elsewhere, the turns matched to the change's check-ins, left out of
+        both holder figures.
 
     Each figure is ``{"status": "priced", "usd", "amount", ...}`` or ``{"status": "unknown", "reason"}``; a
     builder figure read from a hand-started log also carries the ``vendor``, ``model`` and ``models`` it observed.
@@ -2112,12 +2116,15 @@ def route_split(*, holder_replies: list[dict], start: datetime | None, builder_b
         raise CostError("route split start must carry a timezone")
     card = _card(rates if rates is not None else load_rates(Path(__file__).with_name("rates.json")))
     before, after, unplaced = [], [], []
-    seen = set()
+    seen, kept_apart, apart = set(), set(), set(apart)
     for reply in holder_replies:
         key = json.dumps(reply, sort_keys=True)
         if key in seen:
             continue  # The same reply kept by a close and its late receipt is one reply.
         seen.add(key)
+        if _mapping(reply).get("id") in apart:
+            kept_apart.add(_mapping(reply)["id"])
+            continue
         when = _timestamp(_mapping(reply).get("timestamp"))
         if when is None:
             unplaced.append(f"holder reply {_mapping(reply).get('id')} has no readable time to place it by the launch")
@@ -2130,6 +2137,9 @@ def route_split(*, holder_replies: list[dict], start: datetime | None, builder_b
     else:
         holder_before = _route_figure([_replies_price(before, card)], replies=len(before))
         holder_after = _route_figure([_replies_price(after, card)], replies=len(after))
+    if apart:
+        for figure in (holder_before, holder_after):
+            figure["check_in_replies_apart"] = len(kept_apart)
     if builder_bundles:
         projects = Path(claude_projects) if claude_projects is not None else transcripts.projects_directory()[0]
         builder = _launched_builder(builder_bundles, seat_bundles, card, projects)
@@ -2141,6 +2151,28 @@ def route_split(*, holder_replies: list[dict], start: datetime | None, builder_b
     return {"holder_before": holder_before, "holder_after": holder_after, "builder": builder,
             "start": None if start is None else start.isoformat(),
             "leaves_out": "seats the holder launched, which the cost report prices"}
+
+
+def check_in_cost(turns: list[dict], rates=None) -> dict[str, object]:
+    """Each holder check-in turn's calls priced at the card, and their sum, apart from the holder's other replies.
+
+    turns: the ``holder_transcript.check_in_turns`` turns matched to the change's check-in rows
+    (``route_report.matched_check_in_turns``), each with its replies' ledger entries and the reply ids the
+    transcript holds no usage for; one such reply leaves that turn's figure, and the sum, unknown.
+    Design: lib/DESIGN.md#the-builder-route
+    """
+    card = _card(rates if rates is not None else load_rates(Path(__file__).with_name("rates.json")))
+    figures, every = [], []
+    for turn in turns:
+        missing = [entry.get("reply_id") for entry in turn.get("unpriced") or ()]
+        replies = list(turn.get("replies") or ())
+        every.extend(replies)
+        figures.append(unknown(f"check-in turn reply(ies) {', '.join(map(str, missing))} have no usage")
+                       if missing else _route_figure([_replies_price(replies, card)], replies=len(replies)))
+    unread = [figure.get("reason") for figure in figures if figure.get("status") != "priced"]
+    total = (unknown("; ".join(dict.fromkeys(map(str, unread)))) if unread
+             else _route_figure([_replies_price(every, card)], replies=len(every), turns=len(figures)))
+    return {"turns": figures, "total": total}
 
 
 # The names reviewers_read.order_of gives, repeated so this module keeps free of its Git reads; a test ties the two.

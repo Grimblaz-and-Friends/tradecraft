@@ -1,0 +1,527 @@
+{
+ "schema_version": 1,
+ "about": "C9's three check-in readings: each case's check reports, shaped as builder_checks shapes counting reports, and the floor; lease_fixture.py readings composes each through check_in and --write rewrites CASE.txt beside this file",
+ "builder": {
+  "work": "o/r#5",
+  "dispatch": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head": "4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70",
+  "running_seconds": 9480,
+  "awake_seconds_run": 9120,
+  "lease_seconds": 7200,
+  "renewals": 3,
+  "awake_seconds_left": 5400,
+  "quiet_seconds": 240,
+  "last_steps": [
+   "Bash: Run the shop's tests",
+   "Read: shop/pricing.py",
+   "Edit: shop/pricing.py"
+  ]
+ },
+ "cases": {
+  "answered": {
+   "floor": "passing",
+   "previous_floor": "passing",
+   "reports": [
+    {
+     "comment": 300,
+     "dispatch": "00000000000000000000000000000001",
+     "counts": true,
+     "invalid": [],
+     "builder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "stage": "cold-reader",
+     "head": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+     "criterion": null,
+     "row": null,
+     "outcome": "success",
+     "findings": [
+      "F1",
+      "F2",
+      "F3",
+      "F4",
+      "F5",
+      "F6",
+      "F7",
+      "F8",
+      "F9",
+      "F10",
+      "F11"
+     ],
+     "outside": [],
+     "reading": {
+      "mode": "first",
+      "earlier": []
+     },
+     "finding_texts": [
+      "shop/pricing.py:4 \u2014 what-comment \u2014 the comment restates the line",
+      "design/shop.md:9 \u2014 missing-reason \u2014 nothing says why this is so",
+      "shop/orders.py:14 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+      "shop/inventory.py:19 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+      "shop/pricing.py:24 \u2014 what-comment \u2014 the comment restates the line",
+      "design/shop.md:29 \u2014 missing-reason \u2014 nothing says why this is so",
+      "shop/orders.py:34 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+      "shop/inventory.py:39 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+      "shop/pricing.py:44 \u2014 what-comment \u2014 the comment restates the line",
+      "design/shop.md:49 \u2014 missing-reason \u2014 nothing says why this is so",
+      "shop/orders.py:54 \u2014 changeable-number \u2014 the number carries no reason a reader can find"
+     ]
+    },
+    {
+     "comment": 301,
+     "dispatch": "00000000000000000000000000000002",
+     "counts": true,
+     "invalid": [],
+     "builder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "stage": "cold-reader",
+     "head": "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e",
+     "criterion": null,
+     "row": null,
+     "outcome": "success",
+     "findings": [
+      "F1",
+      "F2",
+      "F3",
+      "F4",
+      "F5",
+      "F6",
+      "F7"
+     ],
+     "outside": [],
+     "reading": {
+      "mode": "reread",
+      "earlier": [
+       {
+        "id": "F1",
+        "flag": "shop/pricing.py:4 \u2014 what-comment \u2014 the comment restates the line",
+        "verdict": "answered"
+       },
+       {
+        "id": "F2",
+        "flag": "design/shop.md:9 \u2014 missing-reason \u2014 nothing says why this is so",
+        "verdict": "answered"
+       },
+       {
+        "id": "F3",
+        "flag": "shop/orders.py:14 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+        "verdict": "answered"
+       },
+       {
+        "id": "F4",
+        "flag": "shop/inventory.py:19 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+        "verdict": "answered"
+       },
+       {
+        "id": "F5",
+        "flag": "shop/pricing.py:24 \u2014 what-comment \u2014 the comment restates the line",
+        "verdict": "answered"
+       },
+       {
+        "id": "F6",
+        "flag": "design/shop.md:29 \u2014 missing-reason \u2014 nothing says why this is so",
+        "verdict": "answered"
+       },
+       {
+        "id": "F7",
+        "flag": "shop/orders.py:34 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+        "verdict": "answered"
+       },
+       {
+        "id": "F8",
+        "flag": "shop/inventory.py:39 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+        "verdict": "answered"
+       },
+       {
+        "id": "F9",
+        "flag": "shop/pricing.py:44 \u2014 what-comment \u2014 the comment restates the line",
+        "verdict": "answered"
+       },
+       {
+        "id": "F10",
+        "flag": "design/shop.md:49 \u2014 missing-reason \u2014 nothing says why this is so",
+        "verdict": "answered"
+       },
+       {
+        "id": "F11",
+        "flag": "shop/orders.py:54 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+        "verdict": "answered"
+       }
+      ]
+     },
+     "finding_texts": [
+      "shop/inventory.py:5 \u2014 missing-reason \u2014 nothing says why this is so",
+      "shop/pricing.py:10 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+      "design/shop.md:15 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+      "shop/orders.py:20 \u2014 what-comment \u2014 the comment restates the line",
+      "shop/inventory.py:25 \u2014 missing-reason \u2014 nothing says why this is so",
+      "shop/pricing.py:30 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+      "design/shop.md:35 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this"
+     ]
+    },
+    {
+     "comment": 302,
+     "dispatch": "00000000000000000000000000000003",
+     "counts": true,
+     "invalid": [],
+     "builder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "stage": "cold-reader",
+     "head": "3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f",
+     "criterion": null,
+     "row": null,
+     "outcome": "success",
+     "findings": [
+      "F1",
+      "F2",
+      "F3",
+      "F4",
+      "F5",
+      "F6"
+     ],
+     "outside": [],
+     "reading": {
+      "mode": "reread",
+      "earlier": [
+       {
+        "id": "F1",
+        "flag": "shop/inventory.py:5 \u2014 missing-reason \u2014 nothing says why this is so",
+        "verdict": "answered"
+       },
+       {
+        "id": "F2",
+        "flag": "shop/pricing.py:10 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+        "verdict": "answered"
+       },
+       {
+        "id": "F3",
+        "flag": "design/shop.md:15 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+        "verdict": "answered"
+       },
+       {
+        "id": "F4",
+        "flag": "shop/orders.py:20 \u2014 what-comment \u2014 the comment restates the line",
+        "verdict": "answered"
+       },
+       {
+        "id": "F5",
+        "flag": "shop/inventory.py:25 \u2014 missing-reason \u2014 nothing says why this is so",
+        "verdict": "answered"
+       },
+       {
+        "id": "F6",
+        "flag": "shop/pricing.py:30 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+        "verdict": "answered"
+       },
+       {
+        "id": "F7",
+        "flag": "design/shop.md:35 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+        "verdict": "answered"
+       }
+      ]
+     },
+     "finding_texts": [
+      "shop/orders.py:6 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+      "shop/inventory.py:11 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+      "shop/pricing.py:16 \u2014 what-comment \u2014 the comment restates the line",
+      "design/shop.md:21 \u2014 missing-reason \u2014 nothing says why this is so",
+      "shop/orders.py:26 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+      "shop/inventory.py:31 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this"
+     ]
+    },
+    {
+     "comment": 303,
+     "dispatch": "00000000000000000000000000000004",
+     "counts": true,
+     "invalid": [],
+     "builder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "stage": "cold-reader",
+     "head": "4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70",
+     "criterion": null,
+     "row": null,
+     "outcome": "success",
+     "findings": [
+      "F1",
+      "F2",
+      "F3"
+     ],
+     "outside": [],
+     "reading": {
+      "mode": "reread",
+      "earlier": [
+       {
+        "id": "F1",
+        "flag": "shop/orders.py:6 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+        "verdict": "answered"
+       },
+       {
+        "id": "F2",
+        "flag": "shop/inventory.py:11 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+        "verdict": "answered"
+       },
+       {
+        "id": "F3",
+        "flag": "shop/pricing.py:16 \u2014 what-comment \u2014 the comment restates the line",
+        "verdict": "answered"
+       },
+       {
+        "id": "F4",
+        "flag": "design/shop.md:21 \u2014 missing-reason \u2014 nothing says why this is so",
+        "verdict": "answered"
+       },
+       {
+        "id": "F5",
+        "flag": "shop/orders.py:26 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+        "verdict": "answered"
+       },
+       {
+        "id": "F6",
+        "flag": "shop/inventory.py:31 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+        "verdict": "answered"
+       }
+      ]
+     },
+     "finding_texts": [
+      "shop/orders.py:41 \u2014 missing-reason \u2014 nothing says why the order total is rounded here (1)",
+      "shop/orders.py:42 \u2014 missing-reason \u2014 nothing says why the order total is rounded here (2)",
+      "shop/orders.py:43 \u2014 missing-reason \u2014 nothing says why the order total is rounded here (3)"
+     ]
+    }
+   ]
+  },
+  "outside": {
+   "floor": "passing",
+   "previous_floor": "passing",
+   "reports": [
+    {
+     "comment": 300,
+     "dispatch": "00000000000000000000000000000001",
+     "counts": true,
+     "invalid": [],
+     "builder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "stage": "cold-reader",
+     "head": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+     "criterion": null,
+     "row": null,
+     "outcome": "success",
+     "findings": [
+      "F1",
+      "F2"
+     ],
+     "outside": [],
+     "reading": {
+      "mode": "first",
+      "earlier": []
+     },
+     "finding_texts": [
+      "design/shop.md:11 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+      "shop/orders.py:16 \u2014 what-comment \u2014 the comment restates the line"
+     ]
+    },
+    {
+     "comment": 301,
+     "dispatch": "00000000000000000000000000000002",
+     "counts": true,
+     "invalid": [],
+     "builder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "stage": "cold-reader",
+     "head": "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e",
+     "criterion": null,
+     "row": null,
+     "outcome": "success",
+     "findings": [],
+     "outside": [
+      {
+       "flag": "shop/inventory.py:13 \u2014 missing-reason \u2014 nothing says why this is so",
+       "reason": "old-line"
+      },
+      {
+       "flag": "shop/pricing.py:18 \u2014 changeable-number \u2014 the number carries no reason a reader can find",
+       "reason": "old-line"
+      }
+     ],
+     "reading": {
+      "mode": "reread",
+      "earlier": [
+       {
+        "id": "F1",
+        "flag": "design/shop.md:11 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+        "verdict": "answered"
+       },
+       {
+        "id": "F2",
+        "flag": "shop/orders.py:16 \u2014 what-comment \u2014 the comment restates the line",
+        "verdict": "answered"
+       }
+      ]
+     },
+     "finding_texts": []
+    },
+    {
+     "comment": 302,
+     "dispatch": "00000000000000000000000000000003",
+     "counts": true,
+     "invalid": [],
+     "builder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "stage": "cold-reader",
+     "head": "3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f",
+     "criterion": null,
+     "row": null,
+     "outcome": "success",
+     "findings": [],
+     "outside": [
+      {
+       "flag": "design/shop.md:23 \u2014 dead-end-pointer \u2014 the pointer names a section that says nothing of this",
+       "reason": "old-line"
+      }
+     ],
+     "reading": {
+      "mode": "reread",
+      "earlier": []
+     },
+     "finding_texts": []
+    },
+    {
+     "comment": 303,
+     "dispatch": "00000000000000000000000000000004",
+     "counts": true,
+     "invalid": [],
+     "builder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "stage": "cold-reader",
+     "head": "4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70",
+     "criterion": null,
+     "row": null,
+     "outcome": "success",
+     "findings": [],
+     "outside": [
+      {
+       "flag": "shop/orders.py:28 \u2014 what-comment \u2014 the comment restates the line",
+       "reason": "old-line"
+      },
+      {
+       "flag": "shop/inventory.py:33 \u2014 missing-reason \u2014 nothing says why this is so",
+       "reason": "old-line"
+      }
+     ],
+     "reading": {
+      "mode": "reread",
+      "earlier": []
+     },
+     "finding_texts": []
+    }
+   ]
+  },
+  "stuck": {
+   "floor": "passing",
+   "previous_floor": "passing",
+   "reports": [
+    {
+     "comment": 300,
+     "dispatch": "00000000000000000000000000000001",
+     "counts": true,
+     "invalid": [],
+     "builder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "stage": "cold-reader",
+     "head": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+     "criterion": null,
+     "row": null,
+     "outcome": "success",
+     "findings": [
+      "F1"
+     ],
+     "outside": [],
+     "reading": {
+      "mode": "first",
+      "earlier": []
+     },
+     "finding_texts": [
+      "shop/pricing.py:6 \u2014 changeable-number \u2014 the 0.17 discount carries no reason a reader can find"
+     ]
+    },
+    {
+     "comment": 301,
+     "dispatch": "00000000000000000000000000000002",
+     "counts": true,
+     "invalid": [],
+     "builder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "stage": "cold-reader",
+     "head": "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e",
+     "criterion": null,
+     "row": null,
+     "outcome": "success",
+     "findings": [
+      "F1"
+     ],
+     "outside": [],
+     "reading": {
+      "mode": "reread",
+      "earlier": [
+       {
+        "id": "F1",
+        "flag": "shop/pricing.py:6 \u2014 changeable-number \u2014 the 0.17 discount carries no reason a reader can find",
+        "verdict": "not-answered"
+       }
+      ]
+     },
+     "finding_texts": [
+      "shop/pricing.py:6 \u2014 changeable-number \u2014 the 0.17 discount carries no reason a reader can find"
+     ]
+    },
+    {
+     "comment": 302,
+     "dispatch": "00000000000000000000000000000003",
+     "counts": true,
+     "invalid": [],
+     "builder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "stage": "cold-reader",
+     "head": "3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f",
+     "criterion": null,
+     "row": null,
+     "outcome": "success",
+     "findings": [
+      "F1"
+     ],
+     "outside": [],
+     "reading": {
+      "mode": "reread",
+      "earlier": [
+       {
+        "id": "F1",
+        "flag": "shop/pricing.py:6 \u2014 changeable-number \u2014 the 0.17 discount carries no reason a reader can find",
+        "verdict": "not-answered"
+       }
+      ]
+     },
+     "finding_texts": [
+      "shop/pricing.py:6 \u2014 changeable-number \u2014 the 0.17 discount carries no reason a reader can find"
+     ]
+    },
+    {
+     "comment": 303,
+     "dispatch": "00000000000000000000000000000004",
+     "counts": true,
+     "invalid": [],
+     "builder": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "stage": "cold-reader",
+     "head": "4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70",
+     "criterion": null,
+     "row": null,
+     "outcome": "success",
+     "findings": [
+      "F1"
+     ],
+     "outside": [],
+     "reading": {
+      "mode": "reread",
+      "earlier": [
+       {
+        "id": "F1",
+        "flag": "shop/pricing.py:6 \u2014 changeable-number \u2014 the 0.17 discount carries no reason a reader can find",
+        "verdict": "not-answered"
+       }
+      ]
+     },
+     "finding_texts": [
+      "shop/pricing.py:6 \u2014 changeable-number \u2014 the 0.17 discount carries no reason a reader can find"
+     ]
+    }
+   ]
+  }
+ }
+}

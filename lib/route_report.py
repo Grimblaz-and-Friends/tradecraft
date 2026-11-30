@@ -4,6 +4,7 @@ Design: lib/DESIGN.md#the-builder-route
 """
 from __future__ import annotations
 
+from datetime import datetime
 
 HOLDS, FAILS, NOT_STATED, NOT_APPLICABLE, NOT_OCCURRED, UNKNOWN = (
     "holds", "fails", "not-stated", "not-applicable", "not-occurred", "unknown")
@@ -347,6 +348,205 @@ def _cost(cost_split, route_comparison):
         f"{name}: {cost_split[name].get('reason') or 'unknown'}" for name in unpriced)), "due": due}
 
 
+# What the lease action the holder took after a check-in reads as; a hold is the holder asking the owner.
+CHECK_IN_OUTCOMES = {"renew": "renewed", "hold": "asked", "end": "lease-ended"}
+LEASE_STOPS = ("lease-lapsed", "lease-ended")
+
+
+def _at(value):
+    """A record's ISO-8601 text as a comparable aware time, or None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.utcoffset() is not None else None
+
+
+def _matched_turns(readings, turns):
+    """Each check-in row's holder turn: the latest check-in call made by the row's time, after the one before.
+
+    The row is written while its call runs, so its call is the last one made by then; a call the entrance refused
+    wrote no row, and the next row's match passes over it.
+    """
+    ordered = sorted((turn for turn in turns if _at(turn.get("call_at")) is not None),
+                     key=lambda turn: _at(turn["call_at"]))
+    matched, after = [], -1
+    for row in readings:
+        when = _at(row.get("at"))
+        found = [index for index, turn in enumerate(ordered)
+                 if index > after and when is not None and _at(turn["call_at"]) <= when]
+        if found:
+            after = found[-1]
+        matched.append(ordered[found[-1]] if found else None)
+    return matched
+
+
+def _readings(rows):
+    return sorted((row for row in rows if row.get("kind") == "check-in" and _at(row.get("at"))),
+                  key=lambda row: _at(row["at"]))
+
+
+def matched_check_in_turns(rows: list, turns: list) -> list[dict]:
+    """The holder turns matched to the check-in rows, in the rows' time order, as ``check_ins`` matches them.
+
+    Only these are this change's check-ins, so only they are priced apart; a turn no row matches, a refused call,
+    stays in the holder's own cost.
+    """
+    listed = [turn for turn in turns or () if isinstance(turn, dict)]
+    return [turn for turn in _matched_turns(_readings(rows or ()), listed) if turn is not None]
+
+
+def _missed_hour(turn, unread):
+    """Whether a check-in's turn reloaded the holder's conversation, and why; None where it can't be told."""
+    if turn is None:
+        return None, unread or "no check-in call in the holder's transcript matches this check-in"
+    if turn.get("compacted_before"):
+        return True, "the holder's conversation was compacted since the check-in before"
+    if turn.get("cache") == "wrote":
+        return True, turn.get("cache_reason")
+    if turn.get("cache") != "read":
+        return None, turn.get("cache_reason") or "its first call's usage was not read"
+    return False, None
+
+
+def _stop(launch, restarts):
+    held = launch.get("lease") if isinstance(launch.get("lease"), dict) else {}
+    if launch.get("interruption_cause") == "lease-ended":
+        reason = launch.get("lease_ended_reason") or held.get("ended_reason") or "the holder named no reason"
+    else:
+        seconds, renewed = held.get("seconds"), held.get("last_renewal_at")
+        reason = ("no renewal within the lease" + (f"'s {seconds:g} awake seconds"
+                                                   if isinstance(seconds, (int, float)) else "")
+                  + (f"; last renewed {renewed}" if renewed else "; never renewed"))
+    restart = next((restart for restart in restarts if restart["resume_of"] == launch.get("dispatch")), None)
+    return {"dispatch": launch.get("dispatch"), "at": launch.get("completed_at"),
+            "cause": launch.get("interruption_cause"), "reason": reason, "renewals": held.get("renewals"),
+            "holds": held.get("holds"),
+            # Beside the stop, so its reader sees why the holder judged the builder fit to go on.
+            "restart": None if restart is None else {key: restart[key] for key in ("dispatch", "at", "reason")}}
+
+
+def check_ins(rows: list | None, *, turns: dict | None = None, cost: dict | None = None,
+              launches: list | None = None) -> dict:
+    """The builder route's check-ins, its lease stops and its restarts, each with its time and reason.
+
+    ``rows`` is the change's check-in record (``lease.rows``); ``turns`` is ``holder_transcript.check_in_turns``;
+    ``cost`` is ``change_cost.check_in_cost`` over ``matched_check_in_turns``, in their order; ``launches`` is each
+    stretch launch as ``{dispatch, launched_at, completed_at, interruption_cause, lease_ended_reason, lease,
+    resume_of, resume_reason, recovery_restart_reason}``. A check-in's outcome is the first lease action taken on its
+    builder before that builder's next check-in, because the holder judges and renews in the turn the check-in starts.
+    Design: lib/DESIGN.md#the-builder-route
+    """
+    if not _list_of_dicts(rows):
+        return {"status": UNKNOWN, "reason": "the check-in record was not read", "entries": [], "stops": [],
+                "restarts": [], "missed_hours": None, "cost": None, "rendered": ""}
+    readings = _readings(rows)
+    actions = sorted((row for row in rows if row.get("kind") == "lease" and _at(row.get("at"))),
+                     key=lambda row: _at(row["at"]))
+    transcript = turns if isinstance(turns, dict) else {"status": UNKNOWN, "turns": [],
+                                                         "reason": "the holder's transcript was not read"}
+    listed = [turn for turn in transcript.get("turns") or () if isinstance(turn, dict)]
+    matched = _matched_turns(readings, listed)
+    figures = dict(zip((turn.get("call_id") for turn in matched if turn is not None), (cost or {}).get("turns") or ()))
+    entries = []
+    # A launch's first hold on a state is the check-in that asked; a later hold whose reading names the same state
+    # keeps that ask and puts no second one, while a different state is asked about afresh.
+    held: set = set()
+    for row, turn in zip(readings, matched):
+        when = _at(row["at"])
+        until = next((_at(other["at"]) for other in readings if other.get("dispatch") == row.get("dispatch")
+                      and _at(other["at"]) > when), None)
+        taken = [action for action in actions if action.get("dispatch") == row.get("dispatch")
+                 and _at(action["at"]) >= when and (until is None or _at(action["at"]) < until)]
+        missed, why = _missed_hour(turn, transcript.get("reason"))
+        entries.append({
+            "at": row["at"], "dispatch": row.get("dispatch"), "instalment": row.get("instalment"),
+            "reading": row.get("reading"), "names": row.get("names"), "floor": row.get("floor"),
+            "head": row.get("head"),
+            "outcome": ("held" if taken and taken[0].get("action") == "hold"
+                        and (row.get("dispatch"), tuple(row.get("names") or ())) in held else
+                        CHECK_IN_OUTCOMES.get(taken[0].get("action"), str(taken[0].get("action"))) if taken else "none"),
+            "actions": [{key: action.get(key) for key in ("at", "action", "reason", "sequence")} for action in taken],
+            "turn": None if turn is None else {key: turn.get(key) for key in (
+                "call_at", "call_id", "description", "reply_ids", "first_call", "cache", "cache_reason",
+                "compacted_before")} | {"cost": figures.get(turn.get("call_id"))},
+            "missed_hour": missed, "missed_reason": why})
+        if taken and taken[0].get("action") == "hold":
+            held.add((row.get("dispatch"), tuple(row.get("names") or ())))
+    launches = [launch for launch in launches or () if isinstance(launch, dict)]
+    # A restart is the holder's resume of a stopped builder, which carries its reason; a send-back or catch-up
+    # resume also names the launch it resumes, but is no restart.
+    restarts = [{"dispatch": launch.get("dispatch"), "resume_of": launch.get("resume_of"),
+                 "at": launch.get("launched_at"),
+                 "reason": launch.get("resume_reason") or launch.get("recovery_restart_reason"),
+                 "after": next((other.get("interruption_cause") for other in launches
+                                if other.get("dispatch") == launch.get("resume_of")), None)}
+                for launch in launches if launch.get("resume_reason") or launch.get("recovery_restart_reason")]
+    unread = transcript.get("reason") if transcript.get("status") == UNKNOWN else None
+    found = {"status": "read", "reason": unread, "entries": entries,
+             "stops": [_stop(launch, restarts) for launch in launches
+                       if launch.get("interruption_cause") in LEASE_STOPS],
+             "restarts": restarts, "missed_hours": sum(1 for entry in entries if entry["missed_hour"]),
+             "cost": None if cost is None else _check_in_total(cost.get("total"), entries, unread)}
+    return {**found, "rendered": render_check_ins(found)}
+
+
+def _check_in_total(total, entries, unread):
+    """The check-in turns' sum, unknown with its reason where a check-in's turn was not read or not priced, because a
+    sum short of a check-in is not the check-ins' cost; with no check-ins, the priced zero stands."""
+    if not entries or not isinstance(total, dict) or total.get("status") != "priced":
+        return total
+    short = [entry for entry in entries
+             if ((entry.get("turn") or {}).get("cost") or {}).get("status") != "priced"]
+    reasons = ([f"the holder's transcript was not read: {unread}"] if unread else []) + (
+        [f"{len(short)} of {len(entries)} check-in(s) have no priced turn in the holder's transcript"] if short else [])
+    return {"status": UNKNOWN, "reason": "; ".join(reasons)} if reasons else total
+
+
+def _inline(text) -> str:
+    """Text on one line, safe inside an HTML summary."""
+    return " ".join(str(text).split()).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def render_check_ins(found: dict) -> str:
+    """The check-ins as the release report shows them, in time order, each reading collapsed under a line naming
+    its time, builder, outcome and hour, with each lease stop and restart as a line between them."""
+    events = [(entry["at"], "check-in", entry) for entry in found.get("entries") or ()]
+    events += [(event.get("at"), kind, event) for kind in ("stop", "restart")
+               for event in found.get(kind + "s") or ()]
+    events.sort(key=lambda event: (_at(event[0]) is None, _at(event[0]).timestamp() if _at(event[0]) else 0.0))
+    cost = found.get("cost") if found.get("entries") else None
+    priced =(f"; the check-in turns cost ${cost['usd']:.2f} at list price, apart from the holder's other replies"
+              if isinstance(cost, dict) and cost.get("status") == "priced" else
+              f"; the check-in turns' cost is unknown: {_inline(cost.get('reason'))}" if isinstance(cost, dict) else "")
+    lines = [f"**Check-ins:** {len(found.get('entries') or ())}, {found.get('missed_hours') or 0} missed hour(s)"
+             + priced + "."]
+    for at, kind, event in events:
+        builder = str(event.get("dispatch") or "unnamed")[:12]
+        if kind == "stop":
+            word = "lapsed" if event.get("cause") == "lease-lapsed" else "was ended by the holder"
+            lines.append(f"- {at}: builder {builder}'s lease {word}: {_inline(event.get('reason'))}.")
+        elif kind == "restart":
+            lines.append(f"- {at}: builder {builder} restarted {str(event.get('resume_of'))[:12]}"
+                         + (" after " + {"lease-lapsed": "its lease lapsed", "lease-ended": "its lease was ended"}.get(
+                             event["after"], f"its {event['after']}") if event.get("after") else "")
+                         + f": {_inline(event.get('reason') or 'no reason recorded')}.")
+        else:
+            action = (event.get("actions") or [{}])[0]
+            hour = ("cache read" if event.get("missed_hour") is False else
+                    ("missed hour: " if event.get("missed_hour") else "hour unknown: ") + str(event.get("missed_reason")))
+            summary = (f"{at}: check-in on builder {builder}, {event.get('outcome')}"
+                       + (f" ({action['reason']})" if action.get("reason") else "") + f"; {hour}")
+            reading = str(event.get("reading") or "no reading recorded").rstrip("\n")
+            fence = "~~~~" if "```" in reading else "```"
+            lines.append("\n".join([f"<details><summary>{_inline(summary)}</summary>", "", fence + "text", reading,
+                                    fence, "", "</details>"]))
+    # A blank line after each, because an HTML block runs on until one.
+    return "\n\n".join(lines) + "\n"
+
+
 def row_checks(payload: dict) -> list[dict]:
     """Each computed row check's reading, from the payload's named field, in row order (``ROW_CHECKS``)."""
     readiness, lane = payload.get("readiness"), payload.get("lane")
@@ -383,7 +583,7 @@ def builder_route(*, route: dict | None = None, readiness: dict | None = None, o
                   refusals: dict | None = None, hand_record: dict | None = None,
                   check_dispatches: list | None = None, check_reports: list | None = None,
                   stretch_outcome: str | None = None, stretch_seconds: list | dict | None = None,
-                  lane: str | None = None) -> dict:
+                  lane: str | None = None, check_ins: dict | None = None) -> dict:
     """The release report's ``builder_route`` payload: every input under its name, plus ``row_checks``.
 
     ``lane`` is ``MECHANICAL_LANE`` for an owner-affirmed mechanical change, else None. A missing input reads
@@ -395,5 +595,6 @@ def builder_route(*, route: dict | None = None, readiness: dict | None = None, o
                "handoff_plan": handoff_plan, "plan_writer_launches": plan_writer_launches, "limits": limits,
                "cost_split": cost_split, "route_comparison": route_comparison, "refusals": refusals,
                "hand_record": hand_record, "check_dispatches": check_dispatches, "check_reports": check_reports,
-               "stretch_outcome": stretch_outcome, "stretch_seconds": stretch_seconds, "lane": lane}
+               "stretch_outcome": stretch_outcome, "stretch_seconds": stretch_seconds, "lane": lane,
+               "check_ins": check_ins}
     return {**payload, "row_checks": row_checks(payload)}

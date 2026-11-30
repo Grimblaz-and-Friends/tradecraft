@@ -1,0 +1,11 @@
+check-in for o/r#5, builder bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+running 2h38m wall, 2h32m awake; lease renewed 3 time(s), 1h30m awake left; quiet 4m
+last steps: Bash: Run the shop's tests; Read: shop/pricing.py; Edit: shop/pricing.py
+cold reading: 4 round(s)
+  1. 1a2b3c4 success; standing 1 (F1)
+  2. 2b3c4d5 success, reread: answered none; not answered F1; new 0; standing 1
+  3. 3c4d5e6 success, reread: answered none; not answered F1; new 0; standing 1
+  4. 4d5e6f7 success, reread: answered none; not answered F1; new 0; standing 1
+    stands: shop/pricing.py:6 — changeable-number — the 0.17 discount carries no reason a reader can find
+floor at head 4d5e6f7: passing
+names: loop: the cold reading's flag shop/pricing.py:6 — changeable-number — the 0.17 discount carries no reason a reader can find is not answered at 3 rereads in a row

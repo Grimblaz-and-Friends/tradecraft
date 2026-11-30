@@ -44,7 +44,8 @@ request = records.request_record(
     continuity="resume" if "--resume" in arguments else "fresh", permission_boundary="stub",
     root=Path(option("--root")), requested_session_id=option("--resume") if "--resume" in arguments else None)
 request.update(handoff=metadata["handoff"], lineage_branch=option("--lineage-branch"),
-               caller_limit_seconds=float(option("--timeout-seconds")))
+               caller_limit_seconds=float(option("--lease-seconds" if "--lease-seconds" in arguments
+                                                 else "--timeout-seconds")))
 print("implementer: window " + json.dumps({{"latest_return_at": "stub"}}), flush=True)
 request_path = records.sidecar(output, ".request.json")
 records.write_json(request_path, request)
@@ -216,11 +217,19 @@ def test_1011_a_spent_handoff_is_refused(tmp_path, monkeypatch, holder, quiet_re
     nothing_made(holder)
 
 
-def test_1011_a_limit_above_the_stretch_default_needs_an_override_reason(
+def test_1045_a_launched_handoff_takes_no_fixed_limit_and_refuses_one_before_anything_is_made(
         tmp_path, monkeypatch, holder, quiet_report, no_spawn):
-    assert work.DEFAULT_STRETCH_TIMEOUT_SECONDS == 28800
+    claude_machine()  # A launched builder: a Codex one is started by hand and keeps its limit.
     state = stored(tmp_path, *PLANNED)
-    assert refused(monkeypatch, holder, state, "--timeout-seconds", "30000") == "limit-above-default"
+    assert refused(monkeypatch, holder, state, "--timeout-seconds", "3600") == "stretch-is-leased"
+    assert refused(monkeypatch, holder, state, "--timeout-seconds", "30000", "--budget-override-reason",
+                   "long") == "stretch-is-leased"
+    assert refused(monkeypatch, holder, state, "--budget-override-reason", "long") == "stretch-is-leased"
+    nothing_made(holder)
+    # A hand-started builder, which the owner runs, keeps the stretch's limit and its override.
+    assert work.DEFAULT_STRETCH_TIMEOUT_SECONDS == 28800
+    assert refused(monkeypatch, holder, state, "--by-hand", "gemini:m", "--timeout-seconds",
+                   "30000") == "limit-above-default"
     nothing_made(holder)
     with pytest.raises(work.WorkError, match="--budget-override-reason requires"):
         run(monkeypatch, holder, state, "ready-reviewers", "--budget-override-reason", "long")
@@ -285,12 +294,14 @@ def test_1011_a_claude_builder_is_launched_detached_and_the_holder_waits_for_it(
     assert pointer["dispatch_id"] in out and "implementer: window" in out
     assert work.launch_tree.live_launches(work.records.default_record_root())  # The stub still runs.
     request = json.loads(Path(pointer["request"]).read_bytes())
-    assert request["handoff"]["timeout_seconds"] == 28800 and request["handoff"]["holder_written"] is False
+    assert request["handoff"]["lease"] == work.lease.block() and "timeout_seconds" not in request["handoff"]
+    assert request["handoff"]["holder_written"] is False
     assert request["handoff"]["plugin_root"] == str(LIB.parent) and request["handoff"]["holder_root"]
     argv = json.loads((Path(pointer["request"]).parent / "argv.json").read_bytes())
     assert argv[argv.index("--stage") + 1] == "stretch"
     assert argv[argv.index("--holder-session-id") + 1] == HOLDER_SESSION
-    assert argv[argv.index("--timeout-seconds") + 1] == "28800" and "--limit-declared" not in argv
+    assert argv[argv.index("--lease-seconds") + 1] == "7200"
+    assert "--timeout-seconds" not in argv and "--limit-declared" not in argv
     assert argv[argv.index("--work") + 1] == "o/r#5"
     state.validated_markers = None
     assert work.decide(state, RULES).stage == "with-builder"
@@ -461,7 +472,7 @@ def test_a_launched_stretch_records_the_source_that_chose_its_vendor(
         assert argv[argv.index(f"--{key}-source") + 1] == plan["sources"][key]
 
 
-def test_a_resume_with_no_limit_prints_its_window_from_the_stopped_launchs_limit(
+def test_1045_a_resume_of_a_launch_from_before_the_lease_runs_under_its_own_lease(
         tmp_path, monkeypatch, holder, quiet_report, stub, capsys):
     from test_after_ready import SESSION
     from test_route import START, with_pull_request
@@ -481,6 +492,11 @@ def test_a_resume_with_no_limit_prints_its_window_from_the_stopped_launchs_limit
     assert run(monkeypatch, holder, state, "handoff", "--resume-reason", "carry on") == 0
     windows = [json.loads(line.split("work: window ", 1)[1]) for line in capsys.readouterr().out.splitlines()
                if line.startswith("work: window ")]
-    # The first window assumed the stretch default; the second is the one this resume launches under.
+    # The stopped launch's fixed limit is not carried on: the restart is leased like every launch after the lease.
     assert [(window["limit_seconds"], window["limit_source"]) for window in windows] == [
-        (work.DEFAULT_STRETCH_TIMEOUT_SECONDS, "default"), (1200, "default")]
+        (work.lease.LEASE_SECONDS, "default")]
+    [pointer] = [json.loads(path.read_bytes()) for path in
+                 work.launch_tree.pointer_directory(work.records.default_record_root()).glob("*.json")]
+    argv = json.loads((Path(pointer["request"]).parent / "argv.json").read_bytes())
+    assert argv[argv.index("--lease-seconds") + 1] == "7200" and "--timeout-seconds" not in argv
+    assert json.loads(Path(pointer["request"]).read_bytes())["handoff"]["lease"] == work.lease.block()

@@ -478,7 +478,7 @@ def test_owner_and_peer_answers_and_the_decision_are_quiet(tmp_path):
         said("d", 10),
     ])
     found = ht.handoff_quiet("holder", at(0), at(20), builder="builder-12", change=("acme/widget", 12), home=projects)
-    assert found == {"status": "quiet", "calls": [], "launches": [], "unprompted": [], "unresolved": [],
+    assert found == {"status": "quiet", "calls": [], "launches": [], "unprompted": [], "unresolved": [], "restarts": [],
                      "reason": None}
     assert ht.launch_calls("holder", at(0), at(20), home=projects)["status"] == "none"
 
@@ -637,7 +637,7 @@ def test_the_window_bounds_read_from_record_timestamps_and_a_missing_one_is_unkn
     assert found["status"] == "not-quiet" and [call["kinds"] for call in found["calls"]] == [["work-run"]]
     missing = ht.handoff_quiet("holder", None, at(20), home=projects)
     assert missing == {"status": "unknown", "calls": [], "launches": [], "unprompted": [], "unresolved": [],
-                       "reason": "the window's start is not named"}
+                       "restarts": [], "reason": "the window's start is not named"}
     unparsed = ht.launch_calls("holder", "yesterday", at(20), home=projects)
     assert unparsed == {"status": "unknown", "calls": [], "reason": "the window's start is not a timestamp"}
     assert ht.handoff_quiet(None, at(0), at(20), home=projects)["status"] == "unknown"
@@ -680,7 +680,7 @@ def test_a_waits_start_and_its_end_wake_are_not_the_holder_acting(tmp_path):
     ])
     # The window opens at the launch, inside the handoff call, and closes at the ready record.
     found = ht.handoff_quiet("holder", at(3), at(12), builder="builder-12", change=("acme/widget", 12), home=projects)
-    assert found == {"status": "quiet", "calls": [], "launches": [], "unprompted": [], "unresolved": [],
+    assert found == {"status": "quiet", "calls": [], "launches": [], "unprompted": [], "unresolved": [], "restarts": [],
                      "reason": None}
     assert ht.handoff_quiet("holder", at(3), at(20), home=projects)["unprompted"] == []
 
@@ -699,7 +699,8 @@ def test_the_reply_to_a_waits_end_inside_the_window_was_asked_for(tmp_path):
     ])
     found = ht.handoff_quiet("holder", at(3), at(20), home=projects)
     assert found["unprompted"] == []
-    assert [call["kinds"] for call in found["calls"]] == [["work-run"]]
+    # The resume the owner directed is a restart, listed apart and breaking no quiet.
+    assert found["calls"] == [] and [call["kinds"] for call in found["restarts"]] == [["restart"]]
 
 
 def test_the_reply_to_another_background_tasks_end_is_unprompted(tmp_path):
