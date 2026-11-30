@@ -187,7 +187,7 @@ def plant_suite(root):
     (4, 1, "is 3 and the ceiling is 4: 1 below it"),
     (2, 1, "is 3 and the ceiling is 2: 1 above it"),
     (3, 0, None),
-], ids=["over", "under", "equal"])
+], ids=["total-below", "total-above", "equal"])
 def test_a_whole_run_across_workers_meets_its_ceiling_exactly(tmp_path, ceiling, exit_code, said):
     plant_suite(tmp_path)
     record = write_record(tmp_path / "ceiling", ceiling)
@@ -205,6 +205,15 @@ def test_a_whole_run_across_workers_meets_its_ceiling_exactly(tmp_path, ceiling,
         assert said in run.stdout
 
 
+def test_a_run_whose_module_failed_to_collect_is_not_whole(pytester):
+    plant_suite(pytester.path)
+    (pytester.path / "tests" / "test_c.py").write_text("import a_module_nobody_wrote\n", encoding="utf-8")
+    result = run_planted(pytester, "tests")
+    assert result.ret == pytest.ExitCode.INTERRUPTED
+    assert total_line(result) == (3, 0, checker.NOT_WHOLE)
+    assert "does not meet the ceiling" not in result.stdout.str()
+
+
 def test_part_of_the_suite_is_not_held_to_the_ceiling(pytester):
     plant_suite(pytester.path)
     result = run_planted(pytester, "tests/test_a.py")
@@ -216,7 +225,6 @@ def test_part_of_the_suite_is_not_held_to_the_ceiling(pytester):
 # ---------------------------------------------------------------- the record, from values
 
 # From a starting figure of 5: a change that adds two starts brings the total to 7, one that removes one to 4.
-# Each case says the problem its record has, or None, and whether its total then meets the ceiling.
 @pytest.mark.parametrize("change, total, problem, meets", [
     ({"issue": 981, "amount": 2, "reason": "two git reads"}, 7, None, True),
     ({"issue": 981, "amount": 3, "reason": "two git reads"}, 7, None, False),
@@ -235,6 +243,24 @@ def test_a_change_moves_the_ceiling_only_lawfully(tmp_path, change, total, probl
         assert len(record.problems) == 1 and problem in record.problems[0]
 
 
+@pytest.mark.parametrize("text, problem", [
+    (None, "it is missing"),
+    ("{not json", "it is not readable JSON"),
+    ('{"starting_figure": 5, "earlier_briefed": [981]}', "`whole_run` is absent"),
+    ('{"starting_figure": "5", "earlier_briefed": [981], "whole_run": ["tests"]}',
+     "`starting_figure` holds the wrong kind of value"),
+], ids=["missing", "not-json", "key-absent", "wrong-kind"])
+def test_an_unreadable_start_file_names_its_problem(tmp_path, monkeypatch, text, problem):
+    monkeypatch.chdir(tmp_path)
+    if text is not None:
+        (tmp_path / "start.json").write_text(text, encoding="utf-8")
+    with pytest.raises(checker.UnreadableRecord) as raised:
+        checker.read_record(tmp_path)
+    message = str(raised.value)
+    assert message.startswith("The ceiling's record can't be read: start.json: " + problem)
+    assert message.endswith("No run passes without a ceiling. docs/cells/tests/SKILL.md says what the file holds.")
+
+
 # ---------------------------------------------------------------- messages, as text
 
 RECORD = checker.Record(starting_figure=5, earlier_briefed=[981, 1045], whole_run=["tests"])
@@ -242,7 +268,7 @@ RULE_5_TOTAL = ("Rule 5 in AGENTS.md: the suite counts the starts tests declare 
                 " only come down.\n")
 
 
-def test_the_per_test_message_gives_both_branches():
+def test_the_per_test_message_gives_its_three_branches():
     assert checker.per_test_message(2, None, RECORD, FOLDER).startswith(
         "This test started 2 program(s) and declares none.\n")
     assert checker.per_test_message(2, 1, RECORD, FOLDER) == (
@@ -253,7 +279,12 @@ def test_the_per_test_message_gives_both_branches():
         " docs/cells/tests/SKILL.md says.\n"
         "- Any other change meets rule 1: prove the rule from values so the test starts nothing, or, where"
         " the program's answer is the thing being proven, declare it and fit it under the ceiling, or carry"
-        " the owner's word for a raise, as docs/cells/tests/SKILL.md says.")
+        " the owner's word for a raise, as docs/cells/tests/SKILL.md says.\n"
+        "- If your change touched neither this test nor the code it runs, its count varied: run it again alone"
+        " under the checker. If it then stays within its declaration, re-run the job, change no declaration,"
+        " and say so in the pull request with the test and both figures. If it is over again, the declaration"
+        " recorded when the checker landed was too low; correcting it is a raise like any other and takes the"
+        " owner's word, as docs/cells/tests/SKILL.md says.")
 
 
 def test_the_whole_run_message_above_the_ceiling_gives_both_branches_and_the_difference():

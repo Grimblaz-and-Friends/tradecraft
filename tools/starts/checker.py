@@ -84,6 +84,7 @@ def _audit(event, args):
             window = _windows[-1]
             window.popen += 1
             executable, argv, _cwd, env = args
+            # An odd Popen argument must never break the test's own launch; a miss only counts that git twice.
             try:
                 if _program(executable, argv) == "git" and _traced_here(env, window.folder):
                     window.direct_traced += 1
@@ -180,9 +181,42 @@ def change_problems(name, change, earlier_briefed):
     return problems
 
 
+class UnreadableRecord(Exception):
+    """The record's start file can't give a ceiling, so no run may pass on a made-up one."""
+
+
+def _read_start(folder):
+    path = folder / START_FILE
+    try:
+        start = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        problem = "it is missing"
+    except (OSError, ValueError) as exc:
+        problem = f"it is not readable JSON ({exc})"
+    else:
+        if not isinstance(start, dict):
+            problem = "it is not a JSON object"
+        else:
+            lawful = {
+                "starting_figure": _whole_number(start.get("starting_figure")),
+                "earlier_briefed": isinstance(start.get("earlier_briefed"), list)
+                and all(_whole_number(issue) for issue in start["earlier_briefed"]),
+                "whole_run": isinstance(start.get("whole_run"), list)
+                and all(isinstance(entry, str) for entry in start["whole_run"]),
+            }
+            problems = [f"`{key}` is absent" if key not in start else f"`{key}` holds the wrong kind of value"
+                        for key, ok in lawful.items() if not ok]
+            if not problems:
+                return start
+            problem = "; ".join(problems)
+    raise UnreadableRecord(
+        f"The ceiling's record can't be read: {_shown(path)}: {problem}.\n"
+        f"No run passes without a ceiling. {PROCEDURE} says what the file holds.")
+
+
 def read_record(folder):
     folder = Path(folder)
-    start = json.loads((folder / START_FILE).read_text(encoding="utf-8"))
+    start = _read_start(folder)
     record = Record(start["starting_figure"], list(start["earlier_briefed"]), list(start["whole_run"]))
     for path in sorted(folder.glob("*.json")):
         if path.name == START_FILE:
@@ -205,7 +239,7 @@ def _listed(record):
     return ", ".join(f"#{issue}" for issue in record.earlier_briefed) or "none"
 
 
-def per_test_message(started, declared, record, record_folder, subject="This test"):
+def per_test_message(started, declared, record, record_folder, subject="This test", noun="test"):
     said = "declares none" if declared is None else f"declares {declared}"
     return (
         f"{subject} started {started} program(s) and {said}.\n"
@@ -215,7 +249,12 @@ def per_test_message(started, declared, record, record_folder, subject="This tes
         f" for your issue, as {PROCEDURE} says.\n"
         "- Any other change meets rule 1: prove the rule from values so the test starts nothing, or, where"
         " the program's answer is the thing being proven, declare it and fit it under the ceiling, or carry"
-        f" the owner's word for a raise, as {PROCEDURE} says.")
+        f" the owner's word for a raise, as {PROCEDURE} says.\n"
+        f"- If your change touched neither this {noun} nor the code it runs, its count varied: run it again alone"
+        " under the checker. If it then stays within its declaration, re-run the job, change no declaration,"
+        f" and say so in the pull request with the {noun} and both figures. If it is over again, the"
+        " declaration recorded when the checker landed was too low; correcting it is a raise like any other"
+        f" and takes the owner's word, as {PROCEDURE} says.")
 
 
 def total_message(total, record, record_folder):
@@ -367,23 +406,32 @@ class StartChecker:
                     total += fixture_declared(fixturedef) or 0
                 except Unlawful as exc:
                     self.unlawful[item.nodeid] = str(exc)
-        record = read_record(self.record_folder)
-        whole = self._whole_run(config, record)
+        try:
+            record = read_record(self.record_folder)
+        except UnreadableRecord as exc:
+            self._fail_collection(config, items, str(exc), total, None, False)
+            return
+        whole = self._whole_run(session, config, record)
         failure = None
         if whole and record.problems:
             failure = record_message(record, self.record_folder)
         elif whole and total != record.ceiling:
             failure = total_message(total, record, self.record_folder)
+        self._fail_collection(config, items, failure, total, record.ceiling, whole)
+
+    def _fail_collection(self, config, items, failure, total, ceiling, whole):
         if failure and not self.recording:
             # A wrong ceiling is cheapest to see before any test runs.
             config.hook.pytest_deselected(items=list(items))
             items[:] = []
-        self.summary = {"total": total, "ceiling": record.ceiling, "whole": whole, "failure": failure}
+        self.summary = {"total": total, "ceiling": ceiling, "whole": whole, "failure": failure}
 
-    def _whole_run(self, config, record):
-        # --lf and --sw narrow the run in hooks that may run after this one, so they are never whole.
-        if (self.others_deselected or config.getoption("ignore") or config.getoption("ignore_glob")
-                or config.getoption("lf", False) or config.getoption("stepwise", False)):
+    def _whole_run(self, session, config, record):
+        # --lf and --sw narrow the run in hooks that may run after this one, so they are never whole;
+        # nor is a run where a module failed to collect, whose own error is the failure to show.
+        if (self.others_deselected or session.testsfailed or config.getoption("ignore")
+                or config.getoption("ignore_glob") or config.getoption("lf", False)
+                or config.getoption("stepwise", False)):
             return False
         here = Path(config.invocation_params.dir)
         try:
@@ -444,10 +492,10 @@ class StartChecker:
             self._pend(str(exc))
             return
         if state["count"] > (limit or 0) and not state["reported"]:
-            # One overrun is reported once, to the test running when it happened.
+            # A setup overrun must not fail a second test again at the fixture's teardown.
             state["reported"] = True
             self._pend(per_test_message(state["count"], limit, read_record(self.record_folder),
-                                    self.record_folder, subject=f"The fixture {name}"))
+                                    self.record_folder, subject=f"The fixture {name}", noun="fixture"))
 
     def _pend(self, message):
         if self.current is not None:
@@ -507,12 +555,15 @@ class StartChecker:
             return
         summary = self.summary
         scope = "the whole suite" if summary["whole"] else NOT_WHOLE
+        ceiling = "unreadable" if summary["ceiling"] is None else summary["ceiling"]
         terminalreporter.write_line(
-            f"program starts: declared total {summary['total']}, ceiling {summary['ceiling']} ({scope})")
+            f"program starts: declared total {summary['total']}, ceiling {ceiling} ({scope})")
         if summary["failure"]:
             if self.recording:
                 terminalreporter.write_line("recording: the whole-run check fails nothing")
-            terminalreporter.write_sep("=", "the declared total does not meet the ceiling", red=True)
+            heading = ("the ceiling's record can't be read" if summary["ceiling"] is None
+                       else "the declared total does not meet the ceiling")
+            terminalreporter.write_sep("=", heading, red=True)
             terminalreporter.write_line(summary["failure"])
 
     def pytest_unconfigure(self, config):

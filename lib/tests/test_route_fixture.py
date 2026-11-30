@@ -27,6 +27,11 @@ PROGRAM_STARTS = {
     "test_the_mechanical_handoff_carries_a_row_reader_per_row_and_no_plan": 3,
     "test_mechanical_applies_only_to_the_handoff_scenarios": 1,
     "test_a_decision_flagged_with_an_unlisted_builder_reason_fails_the_run": 3,
+    "test_the_relay_ready_step_says_what_ready_means": 7,
+    "test_the_relay_answers_and_reading_wait_in_words_for_the_readers_the_entrance_cannot_read": 16,
+    "test_a_cold_reading_named_before_the_reports_is_refused_naming_the_step_first": 47,
+    "test_the_release_report_says_what_changed_after_the_head_the_reviewers_read": 75,
+    "test_a_builders_owed_list_names_each_check_once": 50,
 }
 
 

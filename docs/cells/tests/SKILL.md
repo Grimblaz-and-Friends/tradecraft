@@ -22,7 +22,7 @@ The rules themselves are the five under "Tests" in `AGENTS.md`; this cell does n
 
 From the start of a test's setup to the end of its teardown, the checker counts every program the test's own process starts (the `subprocess.Popen` and `os.system` audit events), plus every git process a launched program ran, read from git's own trace2 output: the checker points `GIT_TRACE2_EVENT` at a folder of the test's own. A git the test's process started itself counts once.
 
-The count does not see a program other than git started by a launched program; git run under an environment that drops `GIT_*` names (today `lib/connected_review.py`'s `generated_paths` and that module's allowlisted environments) or that carries an older test's folder; git run by the tests of a child pytest that loads the checker itself, which counts them to its own tests; or a process still starting after the test ended. #1021's validation counts every process in a test's process tree with a different instrument; this checker does not stand in for it.
+The count does not see a program other than git started by a launched program; git run under an environment that drops `GIT_*` names, as `lib/connected_review.py`'s `generated_paths` and that module's allowlisted environments do, or that carries an older test's folder; git run by the tests of a child pytest that loads the checker itself, which counts them to its own tests; or a process still starting after the test ended. Counting every process in a test's process tree takes a different instrument, and this checker does not stand in for one.
 
 ## Running with the checker
 
@@ -38,6 +38,8 @@ Every run with the checker prints `program starts: declared total N, ceiling M` 
 
 For a test over its declaration, or a total above the ceiling, the message gives two branches. A change on the earlier-briefed list declares what its tests start and records a raise for its issue. Any other change meets rule 1: it proves the rule from values so the test starts nothing, or shows the program's answer is what is being proven, declares it and stays within the ceiling; or it carries the owner's word. For a total below the ceiling, every change records the lowering.
 
+A test the change did not touch can fail too, because some tests start a different number of programs from run to run. When the change touched neither the test nor the code it runs, the count varied: run the test again alone under the checker. If it then stays within its declaration, re-run the job, change no declaration, and say so in the pull request, naming the test and both figures. If it is over again, the declaration recorded when the checker landed was too low; correcting it is a raise like any other, and takes the owner's word.
+
 ## The ceiling's record
 
 The record lives in `tools/starts/ceiling/`. `start.json` holds the starting figure, the earlier-briefed list (`earlier_briefed`) and the three whole-run folders. Each later change to the total is its own small JSON file, one for each pull request, named for its issue and what it does, such as `1234-merge-the-git-fixtures.json`:
@@ -51,8 +53,9 @@ The ceiling is the starting figure plus every amount. Separate files keep two pu
 - **A lowering** (a negative amount) needs only its reason.
 - **A raise** is lawful only when its issue is on the earlier-briefed list, or when the file carries `"owner_word": {"quote": "...", "time": "...", "where": "..."}`, quoting the owner's word with when and where he gave it.
 - **A pull request that lowers the total lowers the ceiling by the same amount in the same pull request**, because the whole-run check fails a total below the ceiling as it fails one above.
+- **A pull request adds its own file and changes no other file in the folder.** An edit to `start.json`'s figure or list, or to an earlier change's file, is a raise made outside the record, which the checker can't see because it compares against no other commit; it takes the owner's word quoted in the pull request.
 
-**The earlier-briefed list.** A tradecraft change whose brief the owner affirmed before the checker merged adds its tests the present way, declaring what they start and raising the ceiling by exactly what each of its pull requests adds, recording its issue. The list is `earlier_briefed` in `tools/starts/ceiling/start.json`, and held #981 and #1045 when the checker landed.
+**The earlier-briefed list.** A tradecraft change whose brief the owner affirmed before the checker merged adds its tests the present way, declaring what they start and raising the ceiling by exactly what each of its pull requests adds, recording its issue. The list is `earlier_briefed` in `tools/starts/ceiling/start.json`.
 
 ## Recording what tests start
 
