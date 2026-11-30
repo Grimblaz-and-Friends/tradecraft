@@ -1,0 +1,5 @@
+{
+  "starting_figure": 0,
+  "earlier_briefed": [981, 1045],
+  "whole_run": ["tools/tests", "skills", "lib/tests"]
+}

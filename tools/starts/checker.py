@@ -1,0 +1,516 @@
+"""Hold each test to the programs it declares it may start, and the suite's declared total to its ceiling.
+
+Loaded by `tools/dev.py` and CI as `-p tools.starts.checker`; a bare pytest run loads none of it.
+Design: tools/DESIGN.md#the-start-checker
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import itertools
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+import pytest
+
+RECORD = Path(__file__).resolve().parent / "ceiling"
+START_FILE = "start.json"
+LABEL = "starts"
+FILE_DECLARATION = "PROGRAM_STARTS"
+# Set by lib/tests/program_starts.py, which ships, so the name must match it by value.
+FIXTURE_ATTRIBUTE = "programs_it_may_start"
+RECORDING = "TRADECRAFT_RECORD_STARTS"
+TRACE = "GIT_TRACE2_EVENT"
+PROCEDURE = "docs/cells/tests/SKILL.md"
+NOT_WHOLE = "part of the suite"
+
+
+# ---------------------------------------------------------------- counting
+
+class Window:
+    """The starts made while one test, or one wider fixture, was the innermost thing running."""
+
+    __slots__ = ("owner", "folder", "popen", "direct_traced", "nested")
+
+    def __init__(self, owner, folder):
+        self.owner = owner
+        self.folder = folder
+        self.popen = 0
+        self.direct_traced = 0
+        self.nested = 0
+
+    def count(self):
+        try:
+            traces = len(os.listdir(self.folder))
+        except OSError:
+            traces = 0
+        # A git this process started writes a trace too; count that start once.
+        return self.popen + max(0, traces - self.direct_traced) + self.nested
+
+
+_windows: list[Window] = []
+_folders = itertools.count()
+_trace_root: str | None = None
+_trace_before = os.environ.get(TRACE)
+_hooked = False
+_live: set[int] = set()
+
+
+def _program(executable, argv):
+    if executable is None:
+        if isinstance(argv, (str, bytes)):
+            argv = argv.split()
+        argv = list(argv) if argv is not None else []
+        executable = argv[0] if argv else ""
+    name = os.fsdecode(os.fspath(executable)).replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name[:-4] if name.endswith(".exe") else name
+
+
+def _traced_here(env, folder):
+    if env is None:
+        return os.environ.get(TRACE) == folder
+    value = env.get(TRACE, env.get(TRACE.encode(), None)) if hasattr(env, "get") else None
+    return value is not None and os.fsdecode(value) == folder
+
+
+def _audit(event, args):
+    if event == "subprocess.Popen":
+        if _windows:
+            window = _windows[-1]
+            window.popen += 1
+            executable, argv, _cwd, env = args
+            try:
+                if _program(executable, argv) == "git" and _traced_here(env, window.folder):
+                    window.direct_traced += 1
+            except (TypeError, ValueError):
+                pass
+    elif event == "os.system" and _windows:
+        _windows[-1].popen += 1
+
+
+def _install():
+    global _hooked, _trace_root
+    if _trace_root is None:
+        parent = os.environ.get("PYTEST_DEBUG_TEMPROOT") or tempfile.gettempdir()
+        _trace_root = tempfile.mkdtemp(prefix="tradecraft-starts-", dir=parent)
+    if not _hooked:
+        # An audit hook can't be removed, so one per process serves every session in it.
+        sys.addaudithook(_audit)
+        _hooked = True
+
+
+def _open(owner):
+    folder = os.path.join(_trace_root, str(next(_folders)))
+    os.mkdir(folder)
+    window = Window(owner, folder)
+    _windows.append(window)
+    os.environ[TRACE] = folder
+    return window
+
+
+def _close(window):
+    if window not in _windows:
+        return 0
+    _windows.remove(window)
+    if _windows:
+        os.environ[TRACE] = _windows[-1].folder
+    elif _trace_before is None:
+        os.environ.pop(TRACE, None)
+    else:
+        os.environ[TRACE] = _trace_before
+    count = window.count()
+    shutil.rmtree(window.folder, ignore_errors=True)
+    # A session run inside a test (pytester) starts programs on that test's behalf.
+    for lower in reversed(_windows):
+        if lower.owner is not window.owner:
+            lower.nested += count
+            break
+    return count
+
+
+# ---------------------------------------------------------------- the record
+
+@dataclass
+class Record:
+    starting_figure: int
+    earlier_briefed: list[int]
+    whole_run: list[str]
+    changes: list[tuple[str, dict]] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+    @property
+    def ceiling(self):
+        return self.starting_figure + sum(
+            change["amount"] for _name, change in self.changes if isinstance(change.get("amount"), int))
+
+
+def _whole_number(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def change_problems(name, change, earlier_briefed):
+    """What makes one change file unlawful; empty when it is lawful."""
+    problems = []
+    if not isinstance(change, dict):
+        return [f"{name}: not a JSON object"]
+    issue, amount, reason = change.get("issue"), change.get("amount"), change.get("reason")
+    if not _whole_number(issue) or issue <= 0:
+        problems.append(f"{name}: `issue` must be the issue number")
+    if not _whole_number(amount) or amount == 0:
+        problems.append(f"{name}: `amount` must be a whole number other than 0")
+    if not isinstance(reason, str) or not reason.strip():
+        problems.append(f"{name}: `reason` must say why")
+    unknown = set(change) - {"issue", "amount", "reason", "owner_word"}
+    if unknown:
+        problems.append(f"{name}: unknown fields {', '.join(sorted(unknown))}")
+    word = change.get("owner_word")
+    if word is not None and not (isinstance(word, dict) and all(
+            isinstance(word.get(part), str) and word[part].strip() for part in ("quote", "time", "where"))):
+        problems.append(f"{name}: `owner_word` needs `quote`, `time` and `where`")
+    if _whole_number(amount) and amount > 0 and not problems:
+        if issue not in earlier_briefed and word is None:
+            problems.append(
+                f"{name}: a raise of {amount} for #{issue}, which is not on the earlier-briefed list"
+                " and quotes no word of the owner's")
+    return problems
+
+
+def read_record(folder):
+    folder = Path(folder)
+    start = json.loads((folder / START_FILE).read_text(encoding="utf-8"))
+    record = Record(start["starting_figure"], list(start["earlier_briefed"]), list(start["whole_run"]))
+    for path in sorted(folder.glob("*.json")):
+        if path.name == START_FILE:
+            continue
+        try:
+            change = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            record.problems.append(f"{path.name}: {exc}")
+            continue
+        record.problems.extend(change_problems(path.name, change, record.earlier_briefed))
+        record.changes.append((path.name, change))
+    return record
+
+
+# ---------------------------------------------------------------- messages
+
+def _listed(record):
+    return ", ".join(f"#{issue}" for issue in record.earlier_briefed) or "none"
+
+
+def test_message(started, declared, record, record_folder, subject="This test"):
+    said = "declares none" if declared is None else f"declares {declared}"
+    return (
+        f"{subject} started {started} program(s) and {said}.\n"
+        "Rule 5 in AGENTS.md: a test that starts a program says so, and one that does it unannounced fails.\n"
+        f"- If your change is on the earlier-briefed list ({_listed(record)}, in "
+        f"{_shown(record_folder)}/{START_FILE}): declare the number this test starts, and record a raise"
+        f" for your issue, as {PROCEDURE} says.\n"
+        "- Any other change meets rule 1: prove the rule from values so the test starts nothing, or, where"
+        " the program's answer is the thing being proven, declare it and keep the declared total within"
+        f" the ceiling, as {PROCEDURE} says.")
+
+
+def total_message(total, record, record_folder):
+    ceiling = record.ceiling
+    difference = abs(total - ceiling)
+    head = (f"The declared total of program starts is {total} and the ceiling is {ceiling}: "
+            f"{difference} {'above' if total > ceiling else 'below'} it.\n"
+            "Rule 5 in AGENTS.md: the suite counts the starts tests declare against a ceiling that can"
+            " only come down.\n")
+    where = _shown(record_folder)
+    if total > ceiling:
+        return head + (
+            f"- If your change is on the earlier-briefed list ({_listed(record)}, in {where}/{START_FILE}):"
+            f" record a raise of exactly {difference} for your issue in a new file in {where}, as"
+            f" {PROCEDURE} says.\n"
+            "- Any other change meets rule 1 and brings the total back within the ceiling, or carries the"
+            f" owner's word, quoted with its time and place, in its own file in {where}, as {PROCEDURE} says.")
+    return head + (
+        f"- Every change: record the lowering, a new file in {where} with an amount of -{difference}"
+        f" for your issue, as {PROCEDURE} says.")
+
+
+def record_message(record, record_folder):
+    return ("The ceiling's record is unlawful:\n" + "\n".join(f"- {problem}" for problem in record.problems)
+            + f"\nSee {PROCEDURE} for what a change file may say ({_shown(record_folder)}).")
+
+
+def _shown(record_folder):
+    try:
+        return Path(record_folder).resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return Path(record_folder).as_posix()
+
+
+# ---------------------------------------------------------------- declarations
+
+class Unlawful(Exception):
+    pass
+
+
+def _value(mark):
+    if len(mark.args) != 1 or mark.kwargs or not _whole_number(mark.args[0]) or mark.args[0] < 1:
+        raise Unlawful("a `starts` label takes one positive whole number")
+    return mark.args[0]
+
+
+def declaration_key(item):
+    classes = [node.name for node in item.listchain() if isinstance(node, pytest.Class)]
+    return "::".join([*classes, getattr(item, "originalname", item.name)])
+
+
+def declared(item):
+    """The number this test declares, or None when nothing names it."""
+    for node, mark in item.iter_markers_with_node(LABEL):
+        if isinstance(node, (pytest.Module, pytest.Package, pytest.Session)):
+            raise Unlawful("a `starts` label on a whole file is not a declaration;"
+                           f" name each test in the file's {FILE_DECLARATION}")
+        return _value(mark)
+    table = getattr(getattr(item, "module", None), FILE_DECLARATION, None)
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise Unlawful(f"{FILE_DECLARATION} maps test names to numbers")
+    value = table.get(declaration_key(item))
+    if value is None:
+        return None
+    if not _whole_number(value) or value < 1:
+        raise Unlawful(f"{FILE_DECLARATION}[{declaration_key(item)!r}] must be a positive whole number")
+    return value
+
+
+def fixture_declared(fixturedef):
+    value = getattr(fixturedef.func, FIXTURE_ATTRIBUTE, None)
+    if value is not None and (not _whole_number(value) or value < 1):
+        raise Unlawful(f"fixture {fixturedef.argname!r} must declare a positive whole number")
+    return value
+
+
+def _fixture_name(fixturedef):
+    base = fixturedef.baseid or "<conftest>"
+    return f"{base}::{fixturedef.argname}"
+
+
+def _used_fixtures(item):
+    info = getattr(item, "_fixtureinfo", None)
+    if info is None:
+        return []
+    used = []
+    for name in item.fixturenames:
+        definitions = info.name2fixturedefs.get(name)
+        if definitions and definitions[-1].scope != "function":
+            used.append(definitions[-1])
+    return used
+
+
+# ---------------------------------------------------------------- the plugin
+
+def pytest_addoption(parser):
+    parser.getgroup("starts").addoption(
+        "--start-record", default=None,
+        help="the ceiling's record folder (default: the one beside the checker)")
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "starts(n): this test may start up to n programs")
+    config.pluginmanager.register(StartChecker(config), "start-checker")
+
+
+class StartChecker:
+    def __init__(self, config):
+        self.config = config
+        self.record_folder = Path(config.getoption("start_record") or RECORD)
+        self.recording = os.environ.get(RECORDING)
+        self.worker = getattr(config, "workerinput", None) is not None
+        self.declared = {}
+        self.unlawful = {}
+        self.windows = {}
+        self.pending = {}
+        self.fixtures = {}
+        self.current = None
+        self.others_deselected = 0
+        self.summary = None
+        self.from_workers = []
+        self.log = None
+        _live.add(id(self))
+        _install()
+
+    # -- collection: the declared total and the whole-run check
+
+    def pytest_deselected(self, items):
+        self.others_deselected += len(items)
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_modifyitems(self, session, config, items):
+        total, seen = 0, set()
+        for item in items:
+            try:
+                value = declared(item)
+            except Unlawful as exc:
+                self.unlawful[item.nodeid] = str(exc)
+                value = None
+            self.declared[item.nodeid] = value
+            total += value or 0
+            for fixturedef in _used_fixtures(item):
+                if id(fixturedef) in seen:
+                    continue
+                seen.add(id(fixturedef))
+                try:
+                    total += fixture_declared(fixturedef) or 0
+                except Unlawful as exc:
+                    self.unlawful[item.nodeid] = str(exc)
+        record = read_record(self.record_folder)
+        whole = self._whole_run(config, record)
+        failure = None
+        if whole and record.problems:
+            failure = record_message(record, self.record_folder)
+        elif whole and total != record.ceiling:
+            failure = total_message(total, record, self.record_folder)
+        if failure and not self.recording:
+            # A wrong ceiling is cheapest to see before any test runs.
+            config.hook.pytest_deselected(items=list(items))
+            items[:] = []
+        self.summary = {"total": total, "ceiling": record.ceiling, "whole": whole, "failure": failure}
+
+    def _whole_run(self, config, record):
+        if self.others_deselected or config.getoption("ignore") or config.getoption("ignore_glob"):
+            return False
+        here = Path(config.invocation_params.dir)
+        try:
+            asked = {(here / argument).resolve() for argument in config.args}
+        except (OSError, ValueError):
+            return False
+        return asked == {(config.rootpath / folder).resolve() for folder in record.whole_run}
+
+    # -- the per-test window, from setup to teardown
+
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_runtest_protocol(self, item, nextitem):
+        self.current = item
+        self.windows[item.nodeid] = _open(self)
+        try:
+            return (yield)
+        finally:
+            leftover = self.windows.pop(item.nodeid, None)
+            if leftover is not None:
+                _close(leftover)
+            self.current = None
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_fixture_setup(self, fixturedef, request):
+        if fixturedef.scope == "function":
+            return (yield)
+        window = _open(self)
+        try:
+            result = yield
+        finally:
+            self._charge(fixturedef, _close(window), fresh=True)
+        fixturedef.addfinalizer(lambda: self._resume(fixturedef))
+        return result
+
+    def _resume(self, fixturedef):
+        # Runs first among the fixture's finalizers; post_finalizer runs last.
+        self.fixtures[id(fixturedef)]["window"] = _open(self)
+
+    def pytest_fixture_post_finalizer(self, fixturedef, request):
+        state = self.fixtures.get(id(fixturedef))
+        if state is None or state.get("window") is None:
+            return
+        window, state["window"] = state["window"], None
+        self._charge(fixturedef, _close(window), fresh=False)
+
+    def _charge(self, fixturedef, count, fresh):
+        state = self.fixtures.setdefault(id(fixturedef), {"count": 0, "window": None})
+        if fresh:
+            state["count"] = 0
+        state["count"] += count
+        name = _fixture_name(fixturedef)
+        if self.recording:
+            self._write({"kind": "fixture", "id": name, "starts": state["count"]})
+            return
+        try:
+            limit = fixture_declared(fixturedef)
+        except Unlawful as exc:
+            self._pend(str(exc))
+            return
+        if state["count"] > (limit or 0):
+            self._pend(test_message(state["count"], limit, read_record(self.record_folder),
+                                    self.record_folder, subject=f"The fixture {name}"))
+
+    def _pend(self, message):
+        if self.current is not None:
+            self.pending.setdefault(self.current.nodeid, []).append(message)
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_runtest_makereport(self, item, call):
+        report = yield
+        if call.when != "teardown":
+            return report
+        window = self.windows.pop(item.nodeid, None)
+        started = _close(window) if window is not None else 0
+        limit = self.declared.get(item.nodeid)
+        problems = self.pending.pop(item.nodeid, [])
+        if self.recording:
+            self._write({"kind": "test", "id": item.nodeid, "key": declaration_key(item),
+                         "file": item.location[0], "starts": started})
+            return report
+        if item.nodeid in self.unlawful:
+            problems.insert(0, self.unlawful[item.nodeid])
+        elif started > (limit or 0):
+            problems.insert(0, test_message(started, limit, read_record(self.record_folder),
+                                            self.record_folder))
+        if problems:
+            report.outcome = "failed"
+            report.longrepr = "\n\n".join(problems)
+        return report
+
+    def _write(self, entry):
+        if self.log is None:
+            folder = Path(self.recording)
+            folder.mkdir(parents=True, exist_ok=True)
+            worker = (getattr(self.config, "workerinput", None) or {}).get("workerid", "main")
+            self.log = open(folder / f"starts-{os.getpid()}-{worker}.jsonl", "a", encoding="utf-8")
+        self.log.write(json.dumps(entry) + "\n")
+
+    # -- the end of the run
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_testnodedown(self, node, error):
+        summary = getattr(node, "workeroutput", {}).get("start_summary")
+        if summary is not None:
+            self.from_workers.append(summary)
+
+    def pytest_sessionfinish(self, session, exitstatus):
+        if self.worker:
+            self.config.workeroutput["start_summary"] = self.summary
+            return
+        if self.summary is None and self.from_workers:
+            self.summary = self.from_workers[0]
+        if self.summary and self.summary["failure"] and not self.recording:
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+    def pytest_terminal_summary(self, terminalreporter):
+        if self.worker or self.summary is None:
+            return
+        summary = self.summary
+        scope = "the whole suite" if summary["whole"] else NOT_WHOLE
+        terminalreporter.write_line(
+            f"program starts: declared total {summary['total']}, ceiling {summary['ceiling']} ({scope})")
+        if summary["failure"]:
+            if self.recording:
+                terminalreporter.write_line("recording: the whole-run check fails nothing")
+            terminalreporter.write_sep("=", "the declared total does not meet the ceiling", red=True)
+            terminalreporter.write_line(summary["failure"])
+
+    def pytest_unconfigure(self, config):
+        global _trace_root
+        if self.log is not None:
+            self.log.close()
+        _live.discard(id(self))
+        if not _live and not _windows and _trace_root is not None:
+            shutil.rmtree(_trace_root, ignore_errors=True)
+            _trace_root = None

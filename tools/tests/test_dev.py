@@ -170,6 +170,9 @@ def test_external_scratch_keeps_real_fixtures_outside_git(tmp_path, monkeypatch)
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     monkeypatch.setenv("PYTEST_DEBUG_TEMPROOT", str(scratch))
+    # The nested run loads the checker by module name from its own checkout.
+    (root / "tools" / "starts").mkdir(parents=True)
+    (root / "tools" / "starts" / "checker.py").write_text("", encoding="utf-8")
     probe = tmp_path / "test_checkout_discovery.py"
     observed = tmp_path / "observed-fixture.txt"
     probe.write_text(
@@ -213,7 +216,7 @@ def test_nested_test_runs_have_separate_scratch_and_forward_arguments(tmp_path, 
         assert current.parent == scratch
         assert not current.is_relative_to(root)
         assert cwd == root
-        assert command == [str(python), "-m", "pytest", *extra]
+        assert command == [str(python), "-m", "pytest", "-p", "tools.starts.checker", *extra]
         seen.append(current)
         if len(seen) == 1:
             assert dev.run_checks(root, python, "test", extra) == 7
@@ -242,8 +245,8 @@ def test_full_suite_uses_ci_parallel_flags(tmp_path, monkeypatch, action):
 
     monkeypatch.setattr(dev.subprocess, "run", launch)
     assert dev.run_checks(root, python, action, []) == 0
-    assert calls[-1] == [str(python), "-m", "pytest", "tools/tests", "skills",
-                         "lib/tests", "-q", "-n", "auto", "--dist", "loadfile"]
+    assert calls[-1] == [str(python), "-m", "pytest", "-p", "tools.starts.checker", "tools/tests",
+                         "skills", "lib/tests", "-q", "-n", "auto", "--dist", "loadfile"]
     if action == "check":
         assert calls[0] == [str(python), str(root / "tools/lint.py")]
         assert len(calls) == 2
