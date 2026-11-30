@@ -388,9 +388,13 @@ def test_a_later_hold_on_a_state_already_asked_about_reads_held_not_a_second_ask
             {"kind": "check-in", "at": iso(minutes(3)), "dispatch": "d", "reading": "r"},
             {"kind": "lease", "at": iso(minutes(4)), "dispatch": "d", "action": "hold", "reason": "loop: still asked"},
             {"kind": "check-in", "at": iso(minutes(5)), "dispatch": "e", "reading": "r"},
-            {"kind": "lease", "at": iso(minutes(6)), "dispatch": "e", "action": "hold", "reason": "loop: asked"}]
+            {"kind": "lease", "at": iso(minutes(6)), "dispatch": "e", "action": "hold", "reason": "loop: asked"},
+            # A different state on the same launch is asked about afresh.
+            {"kind": "check-in", "at": iso(minutes(7)), "dispatch": "d", "reading": "r",
+             "names": ["floor: failing at the head at this check-in and at the one before"]},
+            {"kind": "lease", "at": iso(minutes(8)), "dispatch": "d", "action": "hold", "reason": "floor: asked"}]
     found = route_report.check_ins(rows)
-    assert [entry["outcome"] for entry in found["entries"]] == ["asked", "held", "asked"]
+    assert [entry["outcome"] for entry in found["entries"]] == ["asked", "held", "asked", "asked"]
 
 
 def test_an_ended_lease_is_listed_with_the_holders_reason_and_outcome():

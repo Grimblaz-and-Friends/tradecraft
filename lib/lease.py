@@ -223,8 +223,8 @@ class Follower:
 
 
 def span(seconds) -> str:
-    """A lease figure as the wait and the check-in both print it: seconds below ten minutes, so a fixture's short
-    lease still reads as time left, whole minutes above."""
+    """A lease figure as the wait and the check-in both print it, with seconds where a fixture's short lease
+    would otherwise round its time left away."""
     seconds = int(seconds)
     if seconds < 60:
         return f"{seconds}s"

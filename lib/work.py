@@ -6689,9 +6689,10 @@ BUILDER_ROUTE_ARTIFACT_DETAIL = ("the holder writes or revises the plan and post
                                  "marked `author=holder vendor=claude` or `vendor=codex`")
 
 
-# A stopped builder goes on by its holder's restart once the holder has read it healthy; only a Shape stop, which
-# says the agreed change is the wrong change, and a builder in a bad state go to the owner. Each stopped decision
-# names its way. Design: lib/DESIGN.md#the-builder-route
+# A stopped builder goes on by its holder's restart once one check-in reads it progressing; a Shape stop, which
+# says the agreed change is the wrong change, a builder in a bad state, and one that ended with neither a commit nor
+# a check go to the owner, since restarting the last would only run the same end again. Each stopped decision names
+# its way. Design: lib/DESIGN.md#the-builder-route
 HOLDER_RESTART_WAY = ("run check-in once, then run handoff --resume-reason TEXT where its reading shows the builder "
                       "progressing, a commit pushed or a check reported since its last launch began; a progressing "
                       "builder whose reading names only a state an earlier \"let it go on\" covers restarts with that "
@@ -14597,7 +14598,8 @@ def _progress_since(state: WorkState, launch: builder_wait.Launch, reports: list
     commits = None
     head, root = _head_sha(state), (launch.request or {}).get("root")
     if head and root and Path(str(root)).is_dir():
-        # Read from the builder's registered tree at the pushed head, never its working files.
+        # Counted in the builder's registered tree, which holds the pushed head's commits where the holder's
+        # checkout may not have fetched them; the commits are the change, its working files not yet.
         counted = _git_unchecked(["rev-list", "--count", f"--since={started.isoformat()}", head], Path(str(root)))
         if not counted.returncode and counted.stdout.strip().isdigit():
             commits = int(counted.stdout.strip())
