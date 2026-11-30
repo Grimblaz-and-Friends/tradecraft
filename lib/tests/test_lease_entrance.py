@@ -472,7 +472,7 @@ def test_1045_a_pre_lease_wait_keeps_its_bound_and_ends_at_no_check_in(tmp_path,
 def test_1045_a_check_in_counts_the_progress_since_its_launch_began(tmp_path):
     from types import SimpleNamespace
     started = START + timedelta(minutes=10)
-    launch = SimpleNamespace(builder_started=started, started=started, request={"root": str(tmp_path / "gone")})
+    launch = SimpleNamespace(builder_started=started, started=started, run={}, request={"root": str(tmp_path / "gone")})
     state = SimpleNamespace(issue_comments=[{"id": 1, "created_at": (START + timedelta(minutes=5)).isoformat()},
                                             {"id": 2, "created_at": (START + timedelta(minutes=20)).isoformat()}],
                             pr=None)
