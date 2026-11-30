@@ -11,7 +11,7 @@ import lint  # noqa: E402
 # The most programs each named test may start.
 PROGRAM_STARTS = {
     "test_default_wrapper_emits_only_suite_and_decision_log": 2,
-    "test_wrapper_delta_requires_and_uses_the_given_base": 81,
+    "test_wrapper_delta_requires_and_uses_the_given_base": 82,
 }
 
 

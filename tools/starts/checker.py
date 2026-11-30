@@ -54,8 +54,10 @@ class Window:
 _windows: list[Window] = []
 _folders = itertools.count()
 _trace_root: str | None = None
+# What to put back once no window is open; inside a child pytest this is its parent test's folder.
 _trace_before = os.environ.get(TRACE)
 _hooked = False
+# Sessions alive in this process; a pytester session nests inside an outer one and shares the windows.
 _live: set[int] = set()
 
 
@@ -190,8 +192,10 @@ def read_record(folder):
         except (OSError, ValueError) as exc:
             record.problems.append(f"{path.name}: {exc}")
             continue
-        record.problems.extend(change_problems(path.name, change, record.earlier_briefed))
-        record.changes.append((path.name, change))
+        problems = change_problems(path.name, change, record.earlier_briefed)
+        record.problems.extend(problems)
+        if isinstance(change, dict):
+            record.changes.append((path.name, change))
     return record
 
 
@@ -207,7 +211,7 @@ def per_test_message(started, declared, record, record_folder, subject="This tes
         f"{subject} started {started} program(s) and {said}.\n"
         "Rule 5 in AGENTS.md: a test that starts a program says so, and one that does it unannounced fails.\n"
         f"- If your change is on the earlier-briefed list ({_listed(record)}, in "
-        f"{_shown(record_folder)}/{START_FILE}): declare the number this test starts, and record a raise"
+        f"{_shown(record_folder)}/{START_FILE}): declare the number it starts, and record a raise"
         f" for your issue, as {PROCEDURE} says.\n"
         "- Any other change meets rule 1: prove the rule from values so the test starts nothing, or, where"
         " the program's answer is the thing being proven, declare it and fit it under the ceiling, or carry"
@@ -377,7 +381,9 @@ class StartChecker:
         self.summary = {"total": total, "ceiling": record.ceiling, "whole": whole, "failure": failure}
 
     def _whole_run(self, config, record):
-        if self.others_deselected or config.getoption("ignore") or config.getoption("ignore_glob"):
+        # --lf and --sw narrow the run in hooks that may run after this one, so they are never whole.
+        if (self.others_deselected or config.getoption("ignore") or config.getoption("ignore_glob")
+                or config.getoption("lf", False) or config.getoption("stepwise", False)):
             return False
         here = Path(config.invocation_params.dir)
         try:
@@ -491,6 +497,7 @@ class StartChecker:
             self.config.workeroutput["start_summary"] = self.summary
             return
         if self.summary is None and self.from_workers:
+            # Every worker collects the whole run, so any one worker's figures are the run's.
             self.summary = self.from_workers[0]
         if self.summary and self.summary["failure"] and not self.recording:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED

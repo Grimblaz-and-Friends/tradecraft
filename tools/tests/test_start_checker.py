@@ -1,4 +1,7 @@
-"""Pins for the start checker: each test held to the programs it declares, and the suite's total to its ceiling."""
+"""Pins for the start checker: each test held to the programs it declares, and the suite's total to its ceiling.
+
+Design: tools/DESIGN.md#the-start-checker
+"""
 import json
 import os
 from pathlib import Path
@@ -246,7 +249,7 @@ def test_the_per_test_message_gives_both_branches():
         "This test started 2 program(s) and declares 1.\n"
         "Rule 5 in AGENTS.md: a test that starts a program says so, and one that does it unannounced fails.\n"
         "- If your change is on the earlier-briefed list (#981, #1045, in tools/starts/ceiling/start.json):"
-        " declare the number this test starts, and record a raise for your issue, as"
+        " declare the number it starts, and record a raise for your issue, as"
         " docs/cells/tests/SKILL.md says.\n"
         "- Any other change meets rule 1: prove the rule from values so the test starts nothing, or, where"
         " the program's answer is the thing being proven, declare it and fit it under the ceiling, or carry"
@@ -276,6 +279,8 @@ def test_the_whole_run_message_below_the_ceiling_asks_for_the_lowering():
 @pytest.mark.parametrize("paths", [
     pytest.param(["tools/tests", "skills", "lib/tests"], marks=pytest.mark.starts(1), id="the-repository"),
     pytest.param(["lib/tests/test_brief.py"], marks=pytest.mark.starts(1), id="one-shipped-file"),
+    pytest.param(["skills/persist-changes/tests/test_persist.py"], marks=pytest.mark.starts(1),
+                 id="one-shipped-skill-file"),
 ])
 def test_the_label_is_known_without_the_checker(paths):
     run = subprocess.run(

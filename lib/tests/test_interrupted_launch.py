@@ -21,6 +21,7 @@ from fixtures.frozen_tree import FrozenTree, frozen_tree
 PROGRAM_STARTS = {
     "test_exit_clock_excludes_delay_after_the_launcher_has_exited": 1,
     "test_frozen_tree_carries_only_owned_process_handles": 1,
+    "test_frozen_parent_cannot_exit_after_its_child_is_terminated": 1,
     "test_hard_killed_real_launcher_keeps_session_and_output": 100,
     "test_978_entrance_returns_with_its_record_before_the_printed_time": 62,
 }

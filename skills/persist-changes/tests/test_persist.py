@@ -15,8 +15,13 @@ import sys
 from pathlib import Path
 
 import pytest
-from lib.tests.program_starts import may_start
 
+# Loaded by path: run alone, this file has no repository root on its import path.
+_program_starts = importlib.util.spec_from_file_location(
+    "program_starts", Path(__file__).resolve().parents[3] / "lib" / "tests" / "program_starts.py")
+program_starts = importlib.util.module_from_spec(_program_starts)
+_program_starts.loader.exec_module(program_starts)
+may_start = program_starts.may_start
 
 # The most programs each named test may start.
 PROGRAM_STARTS = {

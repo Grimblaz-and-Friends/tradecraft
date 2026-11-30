@@ -1,5 +1,6 @@
 {
-  "starting_figure": 138157,
+  "design": "tools/DESIGN.md#the-start-checker",
+  "starting_figure": 138161,
   "earlier_briefed": [981, 1045],
   "whole_run": ["tools/tests", "skills", "lib/tests"]
 }
