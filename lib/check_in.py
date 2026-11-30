@@ -58,6 +58,27 @@ def _label(key: tuple) -> str:
     return {"cold-reader": "cold reading", "use": "use"}.get(stage, str(stage))
 
 
+def _join(into: dict, seat: dict) -> None:
+    """Add one seat's report to its round: each standing flag once, its outside count, its earlier verdicts."""
+    texts = into.get("finding_texts") if isinstance(into.get("finding_texts"), list) else None
+    seat_texts = seat.get("finding_texts") if isinstance(seat.get("finding_texts"), list) else None
+    have = set(texts if texts is not None else into["findings"])
+    for number, finding in enumerate(seat.get("findings") or []):
+        text = seat_texts[number] if seat_texts is not None and number < len(seat_texts) else finding
+        if text in have:
+            continue
+        have.add(text)
+        into["findings"].append(f"F{len(into['findings']) + 1}")
+        if texts is not None:
+            texts.append(text)
+    into["outside"] = [*into["outside"], *(seat.get("outside") or [])]
+    reading = into.get("reading") if isinstance(into.get("reading"), dict) else None
+    extra = (seat.get("reading") or {}).get("earlier") or []
+    if reading is not None:
+        known = {flag.get("id") for flag in reading.get("earlier") or []}
+        reading["earlier"] = [*(reading.get("earlier") or []), *(flag for flag in extra if flag.get("id") not in known)]
+
+
 def checks(reports: list[dict] | None) -> list[dict]:
     """Each check the builder has run, with its rounds in report order, read from the reports that count.
 
@@ -67,6 +88,7 @@ def checks(reports: list[dict] | None) -> list[dict]:
     """
     grouped: dict[tuple, list[dict]] = {}
     seen: set = set()
+    rounds_seen: dict[tuple, dict] = {}
     for report in reports or ():
         if not report.get("counts"):
             continue
@@ -75,7 +97,20 @@ def checks(reports: list[dict] | None) -> list[dict]:
             if dispatch in seen:
                 continue
             seen.add(dispatch)
-        grouped.setdefault(_group(report), []).append(report)
+        reading = report.get("reading") if isinstance(report.get("reading"), dict) else {}
+        key = (*_group(report), reading.get("round"))
+        if reading.get("round") is not None and key in rounds_seen:
+            # The readers launched together for one reading are one round: their standing flags join it.
+            _join(rounds_seen[key], report)
+            continue
+        merged = dict(report, findings=list(report.get("findings") or []),
+                      finding_texts=list(report.get("finding_texts") or []) if isinstance(
+                          report.get("finding_texts"), list) else report.get("finding_texts"),
+                      outside=list(report.get("outside") or []))
+        if reading:
+            merged["reading"] = dict(reading, earlier=list(reading.get("earlier") or []))
+        rounds_seen[key] = merged
+        grouped.setdefault(_group(report), []).append(merged)
     found = []
     for key, rounds in grouped.items():
         entries = []

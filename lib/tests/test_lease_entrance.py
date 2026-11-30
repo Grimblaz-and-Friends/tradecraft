@@ -218,6 +218,22 @@ def test_1045_a_loop_a_later_round_cleared_names_nothing():
                                            cold("c", 1, mode="fix-check")])) == []
 
 
+def test_1045_a_two_seat_first_reading_is_one_round_holding_both_seats_flags():
+    # Two readers launched together post one report each, with their own dispatches and one round.
+    first = cold("a", 2, texts=["lib/a.py:1 x", "lib/a.py:2 y"])
+    second = cold("a", 3, texts=["lib/a.py:2 y", "lib/a.py:3 z", "lib/a.py:4 w"])
+    first.update(dispatch="s1", reading={**first["reading"], "round": "r1"})
+    second.update(dispatch="s2", reading={**second["reading"], "round": "r1"})
+    reread = cold("b", 3, mode="fix-check", answered=(1,), texts=["lib/a.py:5 v", "lib/a.py:6 u", "lib/a.py:7 t"])
+    reread.update(dispatch="s3", reading={**reread["reading"], "round": "r2"})
+    [check] = check_in.checks([first, second, reread])
+    assert [entry["standing"] for entry in check["rounds"]] == [4, 3]
+    assert check["rounds"][0]["findings"] == ["lib/a.py:1 x", "lib/a.py:2 y", "lib/a.py:3 z", "lib/a.py:4 w"]
+    # Two seats and a reread are two rounds, so they name no three-round loop.
+    assert check_in.loops([check]) == []
+    assert first["findings"] == ["F1", "F2"]  # The report it was given is left as it was.
+
+
 def test_1045_a_dispatch_posted_twice_is_one_round():
     once = cold("a", 2)
     once["dispatch"] = "d1"
@@ -401,7 +417,7 @@ def test_1045_a_leased_wait_ends_at_each_scheduled_check_in_and_a_hold_does_not_
     code, out = watch(clock, record)
     assert code == 0 and clock.now == T0 + timedelta(seconds=3000)
     assert "a check-in is due" in out and " check-in --repo o/r --issue 5 " in out
-    assert "under a 2h00m lease" in out
+    assert "wall under a 2h00m awake-time lease" in out
     # The holder checks in late and holds: the wait restarted after the hold ends at the next mark, not at once.
     clock.now = T0 + timedelta(seconds=3100)
     lease.append(record, {"kind": "check-in", "at": clock.now.isoformat(), "dispatch": builder.dispatch_id})

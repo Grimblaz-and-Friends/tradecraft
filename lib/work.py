@@ -7057,7 +7057,8 @@ BUILDER_ROUTE_ARTIFACT_DETAIL = ("the holder writes or revises the plan and post
 # says the agreed change is the wrong change, a builder in a bad state, and one that ended with neither a commit nor
 # a check go to the owner, since restarting the last would only run the same end again. Each stopped decision names
 # its way. Design: lib/DESIGN.md#the-builder-route
-HOLDER_RESTART_WAY = ("run check-in once, then run handoff --resume-reason TEXT where its reading shows the builder "
+HOLDER_RESTART_WAY = ("run check-in once, unless the check-in just taken already shows this stop, then run handoff "
+                      "--resume-reason TEXT where its reading shows the builder "
                       "progressing, a commit pushed or a check reported since its last launch began; a progressing "
                       "builder whose reading names only a state an earlier \"let it go on\" covers restarts with that "
                       "answer as its reason, and one in another bad state, or one that ended on its own with neither "
@@ -13161,7 +13162,9 @@ def builder_checks(state: WorkState) -> dict[str, object] | None:
                 # round after round. Design: lib/DESIGN.md#the-builder-route
                 mode = cold_reader.mode_of(record)
                 verdicts = cold_reader.parse_account(posted_text, mode)["verdicts"]
-                entry["reading"] = {"mode": mode, "earlier": [
+                # The round names the readers launched together for one reading, so a check-in counts a
+                # two-seat first reading as one round.
+                entry["reading"] = {"mode": mode, "round": record.get("round"), "earlier": [
                     {"id": flag["id"], "flag": cold_reader.flag_line(flag),
                      "verdict": (verdicts.get(flag["id"]) or {}).get("verdict")}
                     for flag in record.get("earlier_flags") or []]}
@@ -14989,7 +14992,9 @@ def _progress_since(state: WorkState, launch: builder_wait.Launch, reports: list
     posted, each counted from the launch's builder start, so the holder can tell a progressing builder from one
     that ended with neither. Design: lib/DESIGN.md#the-builder-route
     """
-    started = launch.builder_started or launch.started
+    # The launcher's own lease start, a wall time it writes once, where it recorded one; the record's estimate else.
+    held = launch.run.get("lease") if isinstance(launch.run.get("lease"), dict) else {}
+    started = builder_wait._moment(held.get("started_at")) or launch.builder_started or launch.started
     if started is None:
         return None
     posted = {str(comment.get("id")): comment.get("created_at") for comment in state.issue_comments}
@@ -14999,7 +15004,9 @@ def _progress_since(state: WorkState, launch: builder_wait.Launch, reports: list
         if report.get("counts") and when is not None and when > started:
             checks += 1
     commits = None
-    head, root = _head_sha(state), (launch.request or {}).get("root")
+    # The pull request's head, or the launch's own branch before a pull request names one.
+    head = _head_sha(state) or (launch.request or {}).get("lineage_branch")
+    root = (launch.request or {}).get("root")
     if head and root and Path(str(root)).is_dir():
         # Counted in the builder's registered tree, which holds the pushed head's commits where the holder's
         # checkout may not have fetched them; the commits are the change, its working files not yet.

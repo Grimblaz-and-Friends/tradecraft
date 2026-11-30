@@ -357,7 +357,7 @@ def status_line(work: str, values: dict) -> str:
     if values.get("lease_seconds"):
         renewals = values.get("renewals") or 0
         left = values.get("awake_seconds_left")
-        limit = (f" under a {_lease_span(values['lease_seconds'])} lease, renewed {renewals} time"
+        limit = (f" wall under a {_lease_span(values['lease_seconds'])} awake-time lease, renewed {renewals} time"
                  + ("" if renewals == 1 else "s") + (f", {_lease_span(left)} awake left" if left is not None else ""))
     else:
         limit = f" of {_span(values['limit_seconds'])}" if values["limit_seconds"] else " of an unread limit"
