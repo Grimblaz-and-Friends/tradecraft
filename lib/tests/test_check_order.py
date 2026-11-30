@@ -21,6 +21,27 @@ import test_work  # noqa: E402
 import work  # noqa: E402
 from test_cold_reader import Change, clean, covered, flagged, lineage, settled  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_a_finished_build_is_told_to_mark_ready_whatever_its_reading": 75,
+    "test_the_ready_step_says_what_ready_means_and_asks_no_account_of_the_criteria": 9,
+    "test_after_the_ready_step_every_report_comes_before_any_fix": 9,
+    "test_a_use_that_changed_something_waits_for_the_reviewers_on_the_relay_route": 9,
+    "test_a_branch_behind_its_base_catches_up_whatever_is_outstanding": 9,
+    "test_nobody_is_told_to_run_the_cold_reader_or_can_until_the_rest_is_answered": 9,
+    "test_the_reading_is_named_and_launchable_once_every_report_is_answered": 17,
+    "test_a_draft_pull_request_refuses_a_named_reading": 9,
+    "test_proof_and_the_release_report_stay_held_without_a_clean_reading_at_the_head": 81,
+    "test_a_commit_after_a_clean_reading_owes_a_reread_of_what_it_changed": 79,
+    "test_use_runs_again_only_where_a_commit_made_it_stale": 95,
+    "test_a_clean_reading_before_the_ready_step_is_kept_through_the_reviewers": 83,
+    "test_an_open_reading_awaiting_review_before_the_ready_step_reads_the_ready_step_first": 64,
+    "test_a_reading_launched_before_the_ready_step_counts_whatever_its_return": 60,
+    "test_a_relay_mechanical_change_cannot_read_its_row_readers_so_the_fix_field_is_unknown": 14,
+    "test_a_named_reading_whose_route_cannot_be_read_waits": 9,
+}
+
+
 pytestmark = pytest.mark.cold_reading
 
 A_FIX = {"a.py": "# Design: design/x.md#s\nA = 2\n"}

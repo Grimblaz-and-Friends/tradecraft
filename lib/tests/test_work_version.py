@@ -13,6 +13,37 @@ from window_fixture import PastWindow
 from version_fixture import (ADVANCED, BASE, FORK, HEAD, REPO, RULES, SPEC,
                              adopted_repository, blob, fixture_state)
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_C3_named_endpoints_refuse_every_lane_before_effects": 28,
+    "test_C3_C5_head_content_fault_returns_builder_repair": 28,
+    "test_C3_C5_head_missing_file_and_collection_failure_have_distinct_remedies": 28,
+    "test_C3_refusal_names_version_context_once": 28,
+    "test_C3_C5_ready_use_recommends_required_version_repair_first": 37,
+    "test_C4_named_passing_controls_reach_real_effects": 52,
+    "test_C2_unreadable_first_base_refuses_before_allocation_launch_or_publication": 3,
+    "test_C5_invalid_inventory_withholds_effects": 11,
+    "test_C5_live_base_advance_invalidates_the_old_sufficient_head": 28,
+    "test_C5_base_movement_stops_readiness_at_effect_boundary": 3,
+    "test_C5_freshness_preserves_each_policy_view_without_composing_blocked_proof": 20,
+    "test_C5_selected_policy_movement_stops_ready": 3,
+    "test_C4_deleted_fork_needs_head_repository_only_when_version_is_owed": 52,
+    "test_C5_nonversion_proof_failure_keeps_satisfied_version_assessment": 52,
+    "test_C2_execute_composes_version_instruction_before_allocation": 3,
+    "test_C5_proof_basis_movement_withholds_composition_or_remaining_effects": 27,
+    "test_C5_policy_movement_before_proof_composition_retains_committed_context": 17,
+    "test_C3_read_only_routing_refuses_owed_unmet_version": 20,
+    "test_C3_custom_dispatch_is_preserved_and_does_not_waive_guard": 20,
+    "test_C5_version_basis_guard_also_protects_a_legacy_floor": 3,
+    "test_C5_cached_proof_cannot_be_current_when_head_moves_before_freshness": 52,
+    "test_C5_policy_movement_during_inspection_withholds_expected_proof": 22,
+    "test_C5_committed_policy_moves_while_selected_policy_is_unchanged": 22,
+    "test_C9_unowed_moved_version_is_refused_before_effects": 28,
+    "test_C9_read_only_routing_returns_unowed_moved_version_to_builder": 20,
+    "test_C9_lab_only_change_holding_the_base_or_merge_base_value_passes": 52,
+    "test_C9_unread_field_only_evidence_refuses_readiness_and_proof": 28,
+}
+
 
 @pytest.fixture
 def capsys(capsys):

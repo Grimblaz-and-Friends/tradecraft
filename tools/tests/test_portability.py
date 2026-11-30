@@ -24,6 +24,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import lint  # noqa: E402  -- the shipped-zone declaration, read not duplicated
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_script_runs_from_the_relocated_root": 1,
+}
+
+
 ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / "skills"
 

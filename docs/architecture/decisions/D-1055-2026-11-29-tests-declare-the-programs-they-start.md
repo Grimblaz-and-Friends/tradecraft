@@ -1,0 +1,30 @@
+# D-1055 — Tests declare the programs they start, and a checker holds them and the suite's total to it
+
+**Purpose:** record why the first landing of #1021 puts five rules about what a test may start into `AGENTS.md`, how a test declares what it starts, what the checker counts, and why the suite's declared total is held equal to a ceiling kept in one file per pull request. **Audience:** a future session changing the rules, the start checker, its declarations or the ceiling's record. **Success:** that reader can recover what was chosen over what without the issue.
+
+The owner's [amended brief](https://github.com/Grimblaz-and-Friends/tradecraft/issues/1021#issuecomment-7266393933) governs. This is the first of #1021's landings and builds its rows 1, 2 and 5; the validation of the rules on two heavy test files comes next, and the rewrites of the rest of the suite follow it, each under the same brief. The plan was [settled on the cap route](https://github.com/Grimblaz-and-Friends/tradecraft/issues/1021#issuecomment-7266840729). The lane is ordinary / connected, and no panel was bought. This record supersedes none.
+
+## What was decided
+
+- **The rules, word for word, in `AGENTS.md`, with a repo-only cell beside them (E1).** The five rules sit under their own heading after "The one-way wall"; `docs/cells/tests/SKILL.md` carries how to declare, what counts, how to run, what the failures mean, how the record changes and how to record counts, and does not restate the rules.
+- **A declaration (E2).** A test declares with the `starts(n)` label on its function, its class or one parametrised case, or by name in its file's `PROGRAM_STARTS` table; a label beats the table, nothing covers a file without naming its tests, and a test nothing names declares none. A wider fixture declares with `may_start(n)` from `lib/tests/program_starts.py`. The label is registered in the root `conftest.py` and in `lib/tests/conftest.py`.
+- **What counts (E3).** From a test's setup to its teardown, every `subprocess.Popen` and `os.system` audit event in its process, plus every git a launched program ran, read from git's trace2 output in a folder of the test's own; a git the test started itself counts once, and a wider fixture's setup and teardown are charged to the fixture.
+- **The per-test check and its messages (E4).** A test or wider fixture that starts more than it declares fails at teardown; the message names rule 5 and gives two branches, one for a change on the earlier-briefed list and one for any other.
+- **The declared total and its record (E5).** The total is the sum of every collected test's declaration and each used wider fixture's once. On a whole run of the three default folders with nothing deselected or ignored, it must equal the ceiling, which is the starting figure in `tools/starts/ceiling/start.json` plus the amount in every other file beside it, one per pull request. A raise is lawful for an issue on the earlier-briefed list, or with the owner's word quoted in its file; a lowering needs a reason. A wrong total or an unlawful record deselects every test, and its message gives the same two branches above the ceiling and one, record the lowering, below it.
+- **Every existing test declared as it stands (E6).** A recording mode, switched by `TRADECRAFT_RECORD_STARTS`, writes each test's and wider fixture's observed starts and fails nothing; every test that starts a program is declared at the largest figure seen on CI's Windows job, CI's Ubuntu job and the owner's machine.
+- **Loaded by the repository's own commands only (E7).** `tools/dev.py` and CI pass `-p tools.starts.checker`; nothing shipped and no conftest loads it, so a bare pytest run, an adopter's included, runs the labels inert.
+- **The earlier-briefed list (E8)** is `earlier_briefed` in `tools/starts/ceiling/start.json`: #665, #737, #746, #772, #981 and #1045 when the checker merged, the changes whose brief the owner affirmed before the checker merged; each finishes as briefed, declaring its tests and raising the ceiling by exactly what each of its pull requests adds.
+
+## What was chosen over what
+
+- **Equality on a whole run, over a ceiling alone.** A ceiling alone lets a raise larger than what was added pass and lets the ceiling drift above the total; equality makes both fail without comparing against another commit.
+- **A total read from declarations, over one measured in the run.** A measured total varies by machine, platform, timing and skips, so it could turn a run red that changed nothing; each test's own count is still checked against its declaration.
+- **One small record file per pull request, over one shared ceiling number.** Two pull requests changing different tests would collide on a shared line; separate files merge cleanly and each carries its issue and reason.
+- **A file's table that names its tests, over a label on every test or a figure for a whole file.** A label on each of thousands of tests would touch most lines a change in flight touches and swell the review; a figure for a whole file would charge a new test that starts nothing.
+- **A wider fixture declaring for itself, over charging its starts to the test that set it up,** because which test runs first is an accident of order and parallel distribution.
+- **Git's trace2, over a walk of each test's process tree.** Trace2 behaves the same on both platforms and needs no new dependency; the cost is that a launched program's children other than git go unseen, which the validation's own instrument covers.
+- **Loading through `-p` from the repository's commands, over loading from the root `conftest.py`.** A conftest load would put the checker in every run, an installed copy's included, and need a shipped or root file to name repo-only code.
+- **The rules in `AGENTS.md`, over a pointer to them in a cell,** because only `AGENTS.md` reaches every session, and a pointer would make reading the rules depend on following it.
+- **The whole-run failure saying what to do as well as the per-test one,** because a change can meet the total's failure without meeting a test's.
+
+The tests are in `tools/tests/test_start_checker.py`.

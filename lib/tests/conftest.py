@@ -19,6 +19,7 @@ def assert_no_new_artifact_copies(parent, before):
 def pytest_configure(config):
     config.addinivalue_line("markers", "cold_reading: run with the cold-reading gate in force")
     config.addinivalue_line("markers", "unlisted_builder_reason: a test that seeds an unlisted builder reason")
+    config.addinivalue_line("markers", "starts(n): this test may start up to n programs")
     if not hasattr(config, "workerinput"):
         # The coordinator checks after every worker stops, so another worker's
         # live allocation cannot be mistaken for a leftover. Never sweep copies.

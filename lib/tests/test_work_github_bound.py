@@ -12,6 +12,25 @@ from test_work import (AFFIRMED, ARTIFACT, DAEMON_RULES, HOLDER, NOT_PROTECTED, 
 import github_allowance
 import github_write_guard as guard
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_ac5_every_command_a_composed_prompt_gives_passes_its_allowance": 6,
+    "test_ac10_the_allowance_command_prints_the_sentence": 6,
+    "test_ac14_run_refuses_a_grant_before_any_executor_or_launcher_runs": 9,
+    "test_the_allowance_command_refuses_rather_than_print_the_wrong_sentence": 6,
+    "test_the_allowance_command_prints_the_sentence_the_use_consumer_launcher_holds": 6,
+    "test_a_stage_outside_run_or_allowance_is_refused_naming_both": 1,
+    "test_the_allowance_command_prints_review_dispositions_own_pull_request": 6,
+    "test_the_allowance_command_takes_the_launchers_tree_and_pull_request": 6,
+    "test_the_allowance_command_prints_the_cloud_routes_sentence": 6,
+    "test_a_granted_turns_dispatch_built_by_the_documented_route_is_accepted": 13,
+    "test_allowance_refuses_a_grant_the_entrance_would_refuse": 13,
+    "test_allowance_names_the_cloud_route_before_a_grants_validity": 13,
+    "test_1011_the_allowance_command_prints_a_stretch_builders_sentence": 7,
+    "test_1011_a_stretch_allowance_read_from_the_registration_matches_the_named_tree": 6,
+}
+
+
 BRANCH = "tradecraft/894-ab"
 
 

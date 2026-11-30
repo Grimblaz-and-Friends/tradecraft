@@ -16,6 +16,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import route_fixture  # noqa: E402
 import work  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_list_names_every_scenario": 1,
+    "test_each_scenario_prints_the_decision_it_names": 75,
+    "test_each_moment_of_a_change_prints_the_step_the_entrance_gives_it": 50,
+    "test_the_handoff_carries_the_brief_the_plan_and_the_floor_command": 3,
+    "test_the_handoff_decision_names_the_builder_its_printed_text_is_for": 3,
+    "test_a_builders_proof_posted_while_its_launch_runs_stays_current_after_it_ends": 46,
+    "test_the_mechanical_handoff_carries_a_row_reader_per_row_and_no_plan": 3,
+    "test_mechanical_applies_only_to_the_handoff_scenarios": 1,
+    "test_a_decision_flagged_with_an_unlisted_builder_reason_fails_the_run": 3,
+    "test_the_relay_ready_step_says_what_ready_means": 7,
+    "test_the_relay_answers_and_reading_wait_in_words_for_the_readers_the_entrance_cannot_read": 16,
+    "test_a_cold_reading_named_before_the_reports_is_refused_naming_the_step_first": 47,
+    "test_the_release_report_says_what_changed_after_the_head_the_reviewers_read": 75,
+    "test_a_builders_owed_list_names_each_check_once": 50,
+}
+
+
 STAGES = {"handoff-due": "handoff", "handoff": "handoff", "with-builder": "with-builder",
           "stretch-stopped": "stretch-stopped", "cannot-launch": "stretch-stopped",
           "final-pass": "final-pass", "ready-reported": "final-pass", "catch-up": "catch-up",

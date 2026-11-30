@@ -18,6 +18,25 @@ import keep_warm  # noqa: E402
 import dispatch_implementer as implementer
 from test_dispatch_implementer import LIB, job, native_artifact_result  # noqa: F401
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_ac3_the_deny_hook_refuses_every_tool": 1,
+    "test_ac18_a_launch_waits_for_a_ping_in_flight": 1,
+    "test_ac43_a_dead_runner_is_recorded_once": 1,
+    "test_ac9_windows_runner_outlives_a_kill_on_close_job": 2,
+    "test_ac9_linux_runner_survives_the_entrances_cleanup": 4,
+    "test_launcher_writes_the_spec_and_starts_the_runner_last": 33,
+    "test_launcher_with_the_entrance_starter_leaves_a_pending_start": 33,
+    "test_ac4_launcher_with_the_setting_off_starts_nothing": 33,
+    "test_ac23_a_keep_warm_fault_never_changes_a_launch": 33,
+    "test_an_unreadable_prepared_settings_file_is_a_keep_warm_fault_not_a_failed_launch": 33,
+    "test_a_launch_that_starts_nothing_leaves_the_waiting_keep_warm": 4,
+    "test_a_launch_that_starts_its_process_ends_the_waiting_keep_warm": 33,
+    "test_the_recipients_time_counts_the_wait_for_a_ping_in_flight": 33,
+    "test_a_fault_building_the_turns_facts_never_changes_the_launch": 33,
+}
+
+
 SESSION = "5f0c2c1e-8a3b-4d6e-9f10-2b3c4d5e6f70"
 WORK = "owner/repo#5"
 T0 = datetime(2026, 11, 11, 6, 0, tzinfo=timezone.utc).timestamp()

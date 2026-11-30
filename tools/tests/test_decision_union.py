@@ -13,6 +13,15 @@ import work
 from test_catch_up import RULES, graph, registered, git, commit
 from test_merge_obligation import launch, outside_paths, follow_merge_input
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_C8_actual_attribute_merges_both_appended_rows": 90,
+    "test_C8_union_and_version_only_catch_up_lands_without_recipient": 186,
+    "test_C9_pre_attribute_branch_first_builder_then_union_catch_up": 363,
+    "test_C9_union_retains_both_edits_of_existing_row": 72,
+}
+
+
 INDEX = "docs/architecture/decisions/README.md"
 HEADER = "| Entry | Decision |\n| --- | --- |\n| old | original |\n"
 OWN = "| D-400 | own append |\n"

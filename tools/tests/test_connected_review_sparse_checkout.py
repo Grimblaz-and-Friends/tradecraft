@@ -18,6 +18,11 @@ import textwrap
 
 import pytest
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_noncone_checkout_materializes_only_runtime_and_runs_commands": 16,
+}
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SHARED = ".github/workflows/connected-review-shared.yml"

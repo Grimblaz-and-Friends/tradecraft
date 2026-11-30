@@ -16,6 +16,104 @@ from pathlib import Path
 
 import pytest
 
+# Loaded by path: run alone, this file has no repository root on its import path.
+_program_starts = importlib.util.spec_from_file_location(
+    "program_starts", Path(__file__).resolve().parents[3] / "lib" / "tests" / "program_starts.py")
+program_starts = importlib.util.module_from_spec(_program_starts)
+_program_starts.loader.exec_module(program_starts)
+may_start = program_starts.may_start
+
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_happy_path_pushes_and_verifies": 36,
+    "test_root_relative_path_works_from_subdirectory_with_decoy": 34,
+    "test_repo_root_pathspec_is_refused": 3,
+    "test_glob_and_pathspec_magic_are_refused": 5,
+    "test_pushes_to_tracked_remote_not_hardcoded_origin": 50,
+    "test_new_remote_branch_is_refused": 17,
+    "test_failed_verification_is_reported": 34,
+    "test_refuses_preloaded_index": 16,
+    "test_refuses_when_nothing_to_commit": 18,
+    "test_refuses_short_message": 2,
+    "test_refuses_unexpected_branch": 4,
+    "test_refuses_detached_head": 5,
+    "test_rejected_push_fails_on_one_line_and_keeps_local_commit": 46,
+    "test_ref_backends_persist_or_undo_hook_rewrite": 60,
+    "test_sparse_cone_undo_and_directory_retry_keep_out_of_cone_file": 104,
+    "test_hidden_edit_undo_and_directory_retry_preserve_index_flags": 99,
+    "test_post_commit_staging_survives_undo_and_blocks_directory_retry": 76,
+    "test_unchanged_tree_and_message_only_hook_persist": 43,
+    "test_whole_tree_mismatch_never_attempts_push_and_undo_preserves_work": 52,
+    "test_mismatch_bounds_paths_and_recovers_full_list": 54,
+    "test_revalidated_hook_output_can_land_without_rejected_commit": 78,
+    "test_saved_tree_restore_is_path_scoped_and_accounts_for_additions": 128,
+    "test_post_commit_descendant_is_never_undone": 51,
+    "test_equal_tree_but_moved_branch_refuses_before_push": 38,
+    "test_reflog_disabled_repository_gains_evidence_without_config_change": 45,
+    "test_uncertain_identity_refuses_without_touching_history_or_index": 33,
+    "test_held_index_lock_prevents_undo_and_is_not_removed": 37,
+    "test_rejecting_hook_remains_in_force": 28,
+    "test_expected_old_update_preserves_a_ref_race_and_exact_index": 46,
+    "test_index_install_failure_reports_incomplete_undo": 42,
+    "test_branch_movement_after_update_reports_observed_incomplete_recovery": 45,
+    "test_push_uses_compared_commit_even_if_branch_moves_after_inspection": 42,
+    "test_linked_worktree_undo_uses_its_own_index": 54,
+    "test_changed_symbolic_branch_prevents_undo_of_recorded_branch": 45,
+    "test_equal_tree_but_changed_symbolic_branch_refuses_push": 36,
+    "test_inconsistent_reflog_parent_never_authorizes_undo": 39,
+    "test_missing_run_event_never_authorizes_undo": 28,
+    "test_inconsistent_preceding_reflog_event_refuses_identity": 33,
+    "test_index_preparation_failure_changes_neither_head_nor_index": 35,
+    "test_prepared_index_invariants_refuse_before_moving_ref": 44,
+    "test_index_lock_excludes_normal_git_writes_during_undo": 44,
+    "test_final_recovery_verification_detects_later_index_or_symbolic_movement": 44,
+    "test_named_staging_lands_current_working_bytes": 39,
+    "test_named_staged_deletion_lands": 39,
+    "test_unnamed_staging_lists_paths_and_both_remedies_land": 68,
+    "test_merge_lands_complete_tree_and_ordered_parents": 63,
+    "test_unresolved_merge_refuses_before_staging_then_resolution_lands": 80,
+    "test_checked_merge_receipt_survives_rejected_push_and_routes_existing_commit": 141,
+    "test_external_merge_refusal_and_back_out_redo_remedy": 88,
+    "test_linked_worktree_checked_merge_uses_common_receipt_and_original_reflog": 91,
+    "test_merge_mismatch_both_complete_remedies_land_with_active_hook": 152,
+    "test_unidentifiable_checked_merge_preserves_state_and_gives_truthful_route": 127,
+    "test_copied_receipt_does_not_claim_a_same_shaped_external_merge": 85,
+    "test_receipt_write_failure_stops_before_push_without_undo": 64,
+    "test_receipt_read_failure_grants_no_ownership": 76,
+    "test_broad_staging_remedies_land_only_literal_intended_content": 49,
+    "test_detached_head_remedy_uses_existing_published_branch": 41,
+    "test_missing_remote_branch_remedy_deliberately_publishes_then_lands": 58,
+    "test_multiple_remote_remedy_sets_upstream_and_moves_only_selected_remote": 61,
+    "test_no_path_ordinary_remedy_names_paths_and_lands": 59,
+    "test_protected_ordinary_push_remedy_publishes_same_checked_commit": 52,
+    "test_published_external_merge_is_usable_despite_stale_tracking": 66,
+    "test_publication_fetches_unknown_actual_tip_and_recognizes_merge_ancestor": 77,
+    "test_unpushed_one_parent_head_keeps_existing_behavior": 40,
+    "test_absent_remote_never_advises_publishing_unchecked_external_merge": 35,
+    "test_staged_escaped_names_remain_readable_on_one_line": 53,
+    "test_merge_undo_retains_concurrent_work_and_uses_worktree_index": 73,
+    "test_merge_identity_rejects_a_replaced_second_parent": 47,
+    "test_conflict_reintroduced_after_staging_gets_resolve_remedy_before_tree_write": 40,
+    "test_invalid_merge_state_refuses_without_staging_named_work": 31,
+    "test_external_merge_with_non_script_reflog_action_cannot_gain_ownership": 49,
+    "test_uncertain_publication_does_not_advise_back_out_of_published_merge": 47,
+    "test_reftable_expired_evidence_cannot_authorize_checked_merge": 95,
+    "test_remote_wide_publication_keeps_published_merge_usable": 146,
+    "test_buried_unchecked_merge_refuses_and_recovery_preserves_later_work": 190,
+    "test_publication_requires_a_current_branch_on_a_configured_remote": 55,
+    "test_buried_checked_merge_requires_receipt_and_reflog_before_ordinary_landing": 105,
+    "test_checked_merge_cannot_hide_an_unchecked_merge_ancestor": 142,
+    "test_remote_publication_uncertainty_refuses_without_back_out_advice": 52,
+    "test_many_remote_tips_keep_launches_below_windows_limit": 47,
+    "test_missing_remote_tips_are_fetched_in_bounded_batches": 56,
+    "test_merge_published_on_another_remote_takes_ordinary_landing": 108,
+    "test_other_remote_requires_current_branch_and_unpublished_remedy_lands": 101,
+    "test_other_remote_uncertainty_refuses_without_back_out_then_lands": 109,
+    "test_git_launch_failure_is_typed_and_preserves_preflight_state": 28,
+    "test_batch_object_inspection_uncertainty_refuses_before_staging": 22,
+}
+
+
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "persist.py"
 
 
@@ -42,6 +140,7 @@ _SEED = None
 
 
 @pytest.fixture(scope="module", autouse=True)
+@may_start(17)
 def _seed_repository(tmp_path_factory):
     """Install the template `make_repo` copies. Autouse so the helper's callers
     keep their signatures."""

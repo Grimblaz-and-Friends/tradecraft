@@ -23,6 +23,19 @@ import route_fixture  # noqa: E402
 import route_report  # noqa: E402
 import work  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_the_release_report_carries_the_builder_routes_new_fields_and_row_checks_in_row_order": 48,
+    "test_a_launched_builders_stretch_length_is_measured_beside_its_limit": 48,
+    "test_a_hand_started_builders_stretch_reads_not_applicable_and_its_owed_checks_come_from_the_hand_record": 44,
+    "test_the_mechanical_lanes_row_two_reads_the_affirmed_brief_and_owes_no_use": 4,
+    "test_what_a_ready_record_left_owed_names_each_owed_check_once": 44,
+    "test_a_ready_record_whose_handoff_names_no_owed_checks_reads_them_unread_not_clear": 46,
+    "test_a_stage_the_holder_runs_after_ready_is_not_a_launch_and_a_subagent_is": 48,
+    "test_each_ready_record_is_read_by_the_reports_posted_before_it": 48,
+}
+
+
 ROW_ORDER = ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "4.1", "4.2", "5.2", "5.3", "5.4", "5.5",
              "6.2", "6.3", "7.1", "7.2", "7.3"]
 # What the route fixture's scenarios set on the entrance in place of GitHub and the holder's gates.

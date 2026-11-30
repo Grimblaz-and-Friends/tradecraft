@@ -24,6 +24,17 @@ from test_work import (  # noqa: E402
     actions_job, actions_review, actions_run, actions_transport, collect_actions,
 )
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_base_attributes_use_git_precedence_macros_and_safe_environment": 5,
+    "test_selection_handles_deletion_rename_only_and_unquoted_spaces": 4,
+    "test_binary_headers_with_spaces_resolve_the_actual_generated_path": 4,
+    "test_mixed_quoted_and_unquoted_binary_rename_headers": 4,
+    "test_oversize_cli_handoff_and_reporter_publish_one_complete_skip": 4,
+    "test_generated_matching_stays_case_sensitive_with_ignorecase_repository": 5,
+    "test_folder_holds_the_bases_exact_bytes_from_a_real_git_diff": 16,
+}
+
 
 HEAD = "a" * 40
 BASE = "b" * 40

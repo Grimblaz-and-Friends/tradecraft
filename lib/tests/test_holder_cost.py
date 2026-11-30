@@ -12,6 +12,13 @@ from test_holder_transcript import at, reply, write_lines, LIB
 import change_cost as cost
 import holder_transcript as ht
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_source_free_cli_named_session_and_report_select_actual_models": 1,
+    "test_explicit_claude_cli_records_when_boundary_registration_is_unavailable": 1,
+    "test_documented_supplied_source_command_selects_codex_vendor_and_prices_its_counters": 1,
+}
+
 
 def card(start="2026-01-01T00:00:00Z", multiplier=1):
     return {"vendor": "claude", "model": "claude-opus-5-5", "effective_from": start,

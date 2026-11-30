@@ -11,6 +11,13 @@ sys.path.insert(0, str(LIB))
 import run_lifecycle
 import seat_process as process
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_978_wait_tick_ends_at_the_moved_wait_end_and_stops_the_child": 1,
+    "test_978_wait_tick_extends_the_wait_past_the_calls_own_end": 1,
+}
+
+
 # The child records its own pid, then sleeps this long unless stopped.
 HOLD_SECONDS = 30
 SLEEPER = "import os, pathlib, sys, time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(float(sys.argv[2]))"

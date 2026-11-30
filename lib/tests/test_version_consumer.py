@@ -10,6 +10,11 @@ sys.path.insert(0, str(TESTS))
 import version_fixture
 from window_fixture import past_window
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_cli_catch_up_keeps_base_version_and_readiness_refuses_a_moved_one": 760,
+}
+
 
 def cli(*arguments, env):
     result = subprocess.run([sys.executable, str(TESTS / "version_fixture.py"), *arguments],

@@ -12,6 +12,29 @@ import artifact_tree as trees
 import run_lifecycle as lifecycle
 from test_work import repository, git
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_retained_copy_uses_test_owned_parent_including_child_processes": 22,
+    "test_source_probes_retry_dubious_ownership_with_only_scoped_trust": 33,
+    "test_copy_has_committed_tree_history_and_no_inherited_git_route": 45,
+    "test_failed_copy_keeps_draft_index_branches_and_changed_head": 38,
+    "test_lfs_checkout_keeps_pointers_without_a_smudge_runtime": 75,
+    "test_partial_clone_hydrates_only_captured_tree_before_removing_remotes": 45,
+    "test_retained_unborn_head_keeps_staged_draft_without_database_walk": 64,
+    "test_retained_head_tree_does_not_verify_history_or_other_blobs": 42,
+    "test_retained_structural_proof_does_not_walk_loose_object_database": 31,
+    "test_retained_author_can_prune_original_commit_without_losing_its_git_state": 49,
+    "test_resume_proof_refuses_route_back_or_substituted_directory": 24,
+    "test_disposal_positive_and_protected_negative_controls": 22,
+    "test_disposal_does_not_follow_nested_directory_link": 24,
+    "test_bounded_removal_failure_names_residue": 22,
+    "test_prelaunch_clone_failure_never_launches_and_names_partial_residue": 6,
+    "test_unproved_clone_process_stop_retains_partial_copy_without_launch": 6,
+    "test_disposal_requires_proved_helper_stop_even_after_directory_removal": 22,
+    "test_independent_copy_cannot_substitute_for_another_bundle_authority": 46,
+    "test_temporary_directory_inside_holder_is_refused_before_allocation": 5,
+}
+
 
 def record_author_launch(copy, invoked):
     # A reserved request distinguishes an unfinished author from a pre-bundle refusal.

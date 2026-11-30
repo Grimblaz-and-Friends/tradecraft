@@ -32,6 +32,33 @@ import launch_tree  # noqa: E402
 import run_lifecycle as lifecycle  # noqa: E402
 import work  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_the_wait_ends_no_earlier_than_its_builder_and_within_a_minute_after": 1,
+    "test_a_builder_past_its_limit_ends_the_wait_at_the_limit_and_the_reserve_never_after": 1,
+    "test_a_run_record_that_names_no_source_format_still_reads_its_steps": 1,
+    "test_a_wait_run_to_its_end_writes_nothing_but_the_builder_writes": 1,
+    "test_killing_the_wait_leaves_the_builder_running_and_its_records_as_they_were": 2,
+    "test_a_replayed_log_prints_each_step_once_in_order_within_a_minute_with_status_lines": 1,
+    "test_a_quiet_span_shows_as_quiet_though_heartbeats_keep_coming": 1,
+    "test_one_failed_read_says_nothing_and_a_minute_of_them_says_which_file": 1,
+    "test_a_log_in_another_form_gets_status_lines_and_one_line_saying_so": 1,
+    "test_an_instalment_names_which_of_two_builders_to_watch": 2,
+    "test_the_with_builder_reading_agrees_with_the_records_and_the_wait": 1,
+    "test_the_wait_tries_no_connection_no_program_and_no_lookup_of_gh_or_claude": 1,
+    "test_a_resume_is_read_against_its_own_limit_not_the_first_launchs": 1,
+    "test_a_new_attempt_is_quiet_since_the_builder_last_did_anything_not_since_the_launch": 1,
+    "test_two_live_builders_each_get_a_wait_command_for_their_own_instalment": 2,
+    "test_a_step_with_no_id_is_not_read_as_running_and_no_log_yet_is_no_step": 1,
+    "test_a_listing_that_meets_the_launchers_replace_reads_again_before_saying_none_runs": 1,
+    "test_a_log_unread_at_the_start_opens_with_its_last_steps_rather_than_replaying_them": 1,
+    "test_a_crashed_latest_launch_is_named_when_no_builder_runs": 2,
+    "test_a_builder_started_after_its_launchers_preflight_is_waited_on_to_its_own_limit": 1,
+    "test_a_fresh_read_after_two_empty_retries_takes_the_activity_of_the_attempt_that_had_some": 1,
+    "test_with_no_builder_of_an_instalment_running_the_wait_names_that_instalments_latest_launch": 2,
+}
+
+
 T0 = datetime(2026, 11, 25, 12, 0, tzinfo=timezone.utc)
 WORK = "o/r#5"
 LIMIT = 28800.0

@@ -17,6 +17,38 @@ import work
 from test_work import CONFIG, POLICY_PATH, PRODUCER, git, policy_repository, registry_row, repository
 from test_dispatch_implementer import ARTIFACT_BRIEF, artifact_text, fixture_session, native_artifact_result
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_native_recorded_artifact_recovers_proved_session_in_fresh_copy": 109,
+    "test_public_undecodable_dispatch_disposes_unused_copy_without_author_bundle": 40,
+    "test_public_unreserved_resume_retains_the_failed_authors_copy": 194,
+    "test_public_retained_git_timeout_is_unresolved_and_resumable": 246,
+    "test_public_clone_timeout_returns_holder_owned_copy_and_bundle_refusal": 24,
+    "test_public_partial_clone_fetch_failure_names_cause_and_writes_no_author_bundle": 44,
+    "test_public_lfs_pointer_policy_and_count_are_reported": 149,
+    "test_public_lost_copy_resumes_same_author_in_new_copy_and_reports_loss": 237,
+    "test_unlaunched_artifact_attempt_disposes_unused_copy_and_does_not_block_author": 171,
+    "test_public_unlaunched_retry_resumes_failed_author_and_preserves_its_copy": 414,
+    "test_public_restart_after_prelaunch_ceiling_reaches_latest_launched_author": 203,
+    "test_legacy_artifact_handover_execution_keeps_recorded_branch": 163,
+    "test_sessionless_artifact_restart_uses_fresh_copy_without_proving_old_copy": 140,
+    "test_public_author_edits_only_its_copy_for_both_routes_and_vendors": 120,
+    "test_public_failure_resumes_same_copy_with_draft_index_and_git_state": 314,
+    "test_repair_after_draft_reference_settlement_carries_judged_text_into_fresh_copy": 173,
+    "test_accepted_repair_resumes_native_session_in_fresh_copy_and_reports_residue": 173,
+    "test_read_only_artifact_plan_creates_nothing_and_claims_only_planned_copy": 9,
+    "test_latest_failed_copy_refuses_unproved_resume_without_replacement": 106,
+    "test_public_hard_stopped_author_keeps_copy_and_resumes_its_state": 272,
+    "test_legacy_session_recovery_never_imports_or_disposes_old_root": 85,
+    "test_disposal_requires_exact_accepted_published_stopped_bundle": 77,
+    "test_artifact_clears_holder_git_bindings_for_launcher_and_native_runtime": 77,
+    "test_accepted_uncontinuable_author_return_is_still_disposable": 97,
+    "test_unresolved_vendor_handover_recovers_reserved_session_in_its_retained_copy": 257,
+    "test_cloud_author_is_revised_in_its_own_session_through_the_entrance": 78,
+    "test_978_slow_copy_refuses_at_the_cap": 77,
+}
+
+
 SESSION = "0199a213-81c0-7800-8aa1-bbab2a035a53"
 
 

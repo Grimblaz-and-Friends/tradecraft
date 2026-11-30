@@ -13,6 +13,15 @@ SPEC = importlib.util.spec_from_file_location("dev", Path(__file__).parents[1] /
 dev = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(dev)
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_real_environment_isolation_is_required": 1,
+    "test_environment_interpreter_must_belong_to_this_worktree": 1,
+    "test_existing_environment_can_be_selected_by_an_older_outer_python": 1,
+    "test_scratch_with_git_ancestry_is_refused": 6,
+    "test_external_scratch_keeps_real_fixtures_outside_git": 2,
+}
+
 
 def test_wrong_interpreter_reports_required_version(tmp_path):
     (tmp_path / ".python-version").write_text("0.0", encoding="utf-8")
@@ -170,6 +179,9 @@ def test_external_scratch_keeps_real_fixtures_outside_git(tmp_path, monkeypatch)
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     monkeypatch.setenv("PYTEST_DEBUG_TEMPROOT", str(scratch))
+    # The nested run loads the checker by module name from its own checkout.
+    (root / "tools" / "starts").mkdir(parents=True)
+    (root / "tools" / "starts" / "checker.py").write_text("", encoding="utf-8")
     probe = tmp_path / "test_checkout_discovery.py"
     observed = tmp_path / "observed-fixture.txt"
     probe.write_text(
@@ -213,7 +225,7 @@ def test_nested_test_runs_have_separate_scratch_and_forward_arguments(tmp_path, 
         assert current.parent == scratch
         assert not current.is_relative_to(root)
         assert cwd == root
-        assert command == [str(python), "-m", "pytest", *extra]
+        assert command == [str(python), "-m", "pytest", "-p", "tools.starts.checker", *extra]
         seen.append(current)
         if len(seen) == 1:
             assert dev.run_checks(root, python, "test", extra) == 7
@@ -242,8 +254,8 @@ def test_full_suite_uses_ci_parallel_flags(tmp_path, monkeypatch, action):
 
     monkeypatch.setattr(dev.subprocess, "run", launch)
     assert dev.run_checks(root, python, action, []) == 0
-    assert calls[-1] == [str(python), "-m", "pytest", "tools/tests", "skills",
-                         "lib/tests", "-q", "-n", "auto", "--dist", "loadfile"]
+    assert calls[-1] == [str(python), "-m", "pytest", "-p", "tools.starts.checker", "tools/tests",
+                         "skills", "lib/tests", "-q", "-n", "auto", "--dist", "loadfile"]
     if action == "check":
         assert calls[0] == [str(python), str(root / "tools/lint.py")]
         assert len(calls) == 2

@@ -87,6 +87,11 @@ def setup(root: Path, wanted: str) -> int:
     return 0
 
 
+# The repository's own runs hold each test to the programs it declares; a bare pytest loads none of it.
+# Design: tools/DESIGN.md#the-start-checker
+CHECKER = ["-p", "tools.starts.checker"]
+
+
 def run_checks(root: Path, python: Path, action: str, extra: list[str]) -> int:
     if action in {"lint", "check"}:
         result = subprocess.run([str(python), str(root / "tools" / "lint.py")], cwd=root)
@@ -108,7 +113,7 @@ def run_checks(root: Path, python: Path, action: str, extra: list[str]) -> int:
         env = os.environ.copy()
         env["PYTEST_DEBUG_TEMPROOT"] = base
         return subprocess.run(
-            [str(python), "-m", "pytest", *(extra or [
+            [str(python), "-m", "pytest", *CHECKER, *(extra or [
                 "tools/tests", "skills", "lib/tests", "-q", "-n", "auto", "--dist", "loadfile",
             ])],
             cwd=root, env=env,

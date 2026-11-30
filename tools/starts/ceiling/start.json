@@ -1,0 +1,6 @@
+{
+  "design": "tools/DESIGN.md#the-start-checker",
+  "starting_figure": 140625,
+  "earlier_briefed": [665, 737, 746, 772, 981, 1045],
+  "whole_run": ["tools/tests", "skills", "lib/tests"]
+}

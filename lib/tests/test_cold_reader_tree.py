@@ -12,6 +12,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cold_reader  # noqa: E402
 from test_cold_reader import BRANCH, WORK, commit, git  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_a_deletion_only_change_carries_no_files_and_still_builds": 34,
+    "test_a_flag_on_a_covered_deleted_file_passes_the_form_and_stands_until_judged": 43,
+    "test_a_pointer_to_a_numbered_anchor_carries_the_second_sections_links": 42,
+    "test_a_pointer_written_with_a_leading_dot_slash_resolves_like_one_without": 50,
+    "test_a_renamed_and_edited_file_shows_its_removed_lines": 38,
+    "test_a_committed_root_change_diff_is_refused_when_the_diff_travels_as_a_file": 19,
+    "test_a_repository_whose_git_converts_line_endings_still_builds_its_reading_tree": 41,
+    "test_a_change_holding_a_symlink_is_refused_naming_it_rather_than_escaping_the_stage": 19,
+    "test_1011_a_reading_tree_edited_while_its_reader_ran_does_not_hold": 46,
+    "test_1011_a_reading_trees_commit_is_held_to_the_files_it_claims": 52,
+    "test_1011_a_readings_diff_is_the_same_under_any_configured_context": 14,
+}
+
 
 def source(tmp_path, base_files, head_files, removed=()):
     root = tmp_path / "source"

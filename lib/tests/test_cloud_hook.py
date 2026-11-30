@@ -13,6 +13,22 @@ sys.path.insert(0, str(ROOT / "lib"))
 import cloud  # noqa: E402  (hooks/cloud.py)
 import cloud_build  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_prompt_hook_blocks_a_mismatch_and_writes_the_finish_record": 65,
+    "test_fallback_check_then_stop_keeps_the_mismatch": 90,
+    "test_stop_without_a_practice_check_writes_ok_null": 49,
+    "test_hook_commits_carry_skip_ci_and_stop_finishes_after_the_report": 97,
+    "test_the_windows_shell_is_never_the_wsl_launcher": 4,
+    "test_the_guarded_command_is_silent_outside_the_cloud": 4,
+    "test_the_hook_is_silent_where_codex_runs_it_through_powershell": 2,
+    "test_the_guard_still_starts_the_hook_in_the_cloud": 4,
+    "test_a_modified_practice_file_fails_the_check": 56,
+    "test_an_untracked_practice_file_fails_the_check": 23,
+    "test_a_renamed_or_quoted_practice_path_is_recorded_as_it_is": 24,
+}
+
+
 SESSION = "11111111-2222-3333-4444-555555555555"
 
 

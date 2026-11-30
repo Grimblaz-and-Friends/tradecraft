@@ -12,6 +12,30 @@ import work
 import work_recovery as recovery
 from test_work import state, repository, registry_row, git, dispatch_bundle, MECHANICAL, AFFIRMED, SESSION
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_artifact_resume_candidates_skip_unlaunched_resumable_outcome": 9,
+    "test_expired_real_discovery_probe_publishes_nothing_and_preserves_stopped_build": 24,
+    "test_probe_stopped_by_deadline_in_real_process_publishes_nothing": 25,
+    "test_probe_failure_with_useful_window_is_still_a_recorded_preparation_failure": 25,
+    "test_stopped_builder_keeps_identity_root_and_branch": 24,
+    "test_named_budget_guards_before_launch_and_excludes_repairs": 25,
+    "test_no_progress_handback_still_supplies_named_resume": 21,
+    "test_second_look_866_further_stopped_build_after_merge_resumes_and_keeps_budget": 22,
+    "test_progress_does_not_hide_exhausted_or_unknown_build_budget": 17,
+    "test_proved_dead_checkpoint_budget_reaches_entrance_recommendation": 17,
+    "test_artifact_stays_in_affirmed_term": 9,
+    "test_latest_unproved_run_refuses_another_writer": 13,
+    "test_sibling_stopped_attempt_cannot_replace_selected_instalment": 13,
+    "test_dead_unidentified_failure_has_an_explicit_recorded_restart": 17,
+    "test_restart_cannot_replace_unproved_or_existing_session": 9,
+    "test_unproved_descendant_cleanup_cannot_supply_resume": 9,
+    "test_entrance_stops_a_stuck_launcher_and_its_descendant_before_caller_limit": 1,
+    "test_completed_cleanup_proves_death_after_a_short_lived_process": 9,
+    "test_sibling_copy_conflict_cannot_hide_selected_dispatch": 9,
+    "test_an_interrupted_cloud_build_resumes_its_session_through_the_entrance": 29,
+}
+
 
 @pytest.mark.parametrize("stage", ["artifact", "build", "floor", "use", "cold-seat"])
 def test_unfinished_success_claim_cannot_supply_completed_stage_evidence(tmp_path, stage):

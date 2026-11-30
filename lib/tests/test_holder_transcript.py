@@ -14,6 +14,12 @@ sys.path.insert(0, str(LIB))
 import holder_transcript as ht
 import change_cost as cost
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_concurrent_subprocess_closes_spend_replies_once": 2,
+    "test_lock_released_on_process_death_and_timeout_has_no_row": 1,
+}
+
 
 def at(second):
     return datetime(2026, 10, 10, 12, 0, second, tzinfo=timezone.utc)

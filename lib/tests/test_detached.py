@@ -13,6 +13,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import detached  # noqa: E402
 import keep_warm  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_1011_spawn_returns_before_its_child_ends": 1,
+    "test_1011_one_file_named_for_both_streams_holds_both": 1,
+}
+
+
 # Writes its start, then its end a few seconds later, so a caller that waited is seen.
 CHILD = textwrap.dedent("""
     import os, sys, time

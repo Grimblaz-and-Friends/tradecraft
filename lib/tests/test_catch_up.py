@@ -17,6 +17,48 @@ import use_history
 import version_policy
 import holder_tree_guard
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_disjoint_import_carries_and_reports_the_observed_graph": 45,
+    "test_same_file_overlap_rebuys_even_on_separate_lines": 53,
+    "test_authored_resolution_edit_cannot_hide_in_import": 45,
+    "test_merge_restoring_file_to_base_rebuys_without_current_overlap": 69,
+    "test_merge_other_parent_not_base_reachable_gets_no_split": 43,
+    "test_merge_both_sides_changed_and_resolved_to_base_keeps_known_residual": 45,
+    "test_unavailable_merge_side_history_grants_no_carry": 63,
+    "test_touched_then_reverted_authored_work_rebuys": 45,
+    "test_reverted_authored_path_does_not_overlap_incoming_history": 51,
+    "test_only_declared_version_member_leaves_overlap": 52,
+    "test_ordinary_authored_version_bump_still_buys_use": 35,
+    "test_modified_version_contents_ignore_mode_as_the_gate_does": 53,
+    "test_other_member_in_version_file_still_overlaps_current_pr": 52,
+    "test_holder_catch_up_lands_checked_merge_without_launch": 184,
+    "test_C3_catch_up_recollects_holder_context_and_accepts_reach_reading": 255,
+    "test_catch_up_adjusts_only_base_changed_version_and_carries_use": 177,
+    "test_C5_catch_up_report_uses_landed_version_assessments": 198,
+    "test_catch_up_fetch_uses_selected_remote_and_refuses_a_moved_pin": 89,
+    "test_precommit_failure_aborts_uncommitted_catch_up_and_allows_retry": 210,
+    "test_failed_landing_preserves_merge_after_another_head_move": 101,
+    "test_non_version_conflict_aborts_and_returns_builder": 103,
+    "test_C7_catch_up_keeps_unsupported_or_residual_version_conflicts": 106,
+    "test_C7_operational_classification_failure_aborts_without_builder_guess": 101,
+    "test_C7_clean_masked_merge_with_duplicate_member_returns_builder": 110,
+    "test_C7_invalid_stage_document_returns_builder": 100,
+    "test_dirty_and_wrong_holder_are_refused": 58,
+    "test_failed_push_retry_never_merges_or_bumps_again": 149,
+    "test_holder_guard_accepts_entrance_and_refuses_direct_write": 41,
+    "test_incomplete_public_graph_grants_no_carry": 58,
+    "test_base_movement_aborts_only_this_endpoints_merge": 98,
+    "test_hook_rewrite_is_not_published_and_remains_reviewable": 134,
+    "test_C1_C4_lab_only_catch_up_keeps_the_base_value": 176,
+    "test_C2_shipped_catch_up_increments_the_base_even_over_a_higher_head": 170,
+    "test_C3_C4_version_only_bump_is_set_back": 154,
+    "test_C12_owing_uses_the_entrances_selected_policy": 143,
+    "test_C13_undeclared_catch_up_carries_no_version_decision": 125,
+    "test_C7_report_and_local_counts_agree": 111,
+    "test_1011_a_builders_catch_up_leaves_its_launch_comparison_clean": 142,
+}
+
 
 SPEC = {"path": "version.json", "field": "version", "increment": "minor"}
 RULES = {"schema_version": 1, "rules": [{"include": ["src/**", "version.json"], "exclude": []}],

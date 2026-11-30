@@ -21,6 +21,49 @@ import launch_tree  # noqa: E402
 import run_lifecycle as lifecycle  # noqa: E402
 import seat_process  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_a_process_inside_a_stretch_tree_is_held_by_that_launch": 1,
+    "test_a_process_outside_the_named_job_is_not_held": 2,
+    "test_a_second_job_of_the_same_name_is_refused": 2,
+    "test_the_worker_drops_the_job_name_before_the_recipient_starts": 1,
+    "test_a_live_builder_process_is_refused_a_holder_stage_whatever_its_variable": 4,
+    "test_a_record_begun_from_inside_a_stretch_tree_with_the_variable_cleared_is_the_builders": 1,
+    "test_a_builders_use_check_is_composed_built_and_posted_from_its_frame": 59,
+    "test_a_tree_edited_while_its_seat_ran_is_reported_changed": 54,
+    "test_a_criterion_check_carries_the_criterion_and_a_failed_seat_posts_error": 58,
+    "test_a_second_launch_posts_a_second_report": 113,
+    "test_a_report_whose_post_fails_three_times_is_unposted": 113,
+    "test_a_report_the_entrance_posted_for_a_recomposed_check_counts": 58,
+    "test_a_store_copy_rewritten_after_the_post_stops_the_report_counting": 58,
+    "test_a_caller_supplied_dispatch_differs_and_never_counts": 58,
+    "test_a_hand_written_or_altered_report_counts_for_nothing": 58,
+    "test_a_check_bundle_not_launched_by_a_stretch_of_this_work_never_counts": 58,
+    "test_a_builders_composed_checks_leave_its_launch_comparison_clean": 60,
+    "test_a_criterion_on_the_changes_own_tree_reads_it_at_head": 84,
+    "test_a_reading_is_recomposed_from_a_diff_regenerated_from_its_source": 49,
+    "test_a_reading_whose_record_names_another_tree_or_no_source_never_recomposes": 35,
+    "test_a_report_from_an_account_that_is_no_marker_producer_counts_for_nothing": 58,
+    "test_a_composed_check_of_a_branch_owing_catch_up_launches_nothing": 3,
+    "test_a_store_return_rewritten_before_the_post_is_never_posted": 58,
+    "test_a_second_launch_keeps_the_first_launchs_tree_and_report": 113,
+    "test_a_builders_check_follows_its_launchers_window": 1,
+    "test_a_builders_first_check_takes_its_vendor_from_its_own_launch": 58,
+    "test_a_composed_check_passes_the_holds_a_named_stage_passes": 3,
+    "test_a_failed_settlement_supplies_no_artifact": 4,
+    "test_a_builders_check_runs_only_on_its_own_launchs_root": 3,
+    "test_a_tree_built_from_an_earlier_declaration_does_not_recompose": 58,
+    "test_a_reader_that_writes_beside_its_tree_holds_and_inside_it_reads_changed": 109,
+    "test_a_read_only_criterion_is_told_its_return_bound_and_not_the_working_space": 3,
+    "test_a_return_too_large_to_post_posts_its_size_and_never_counts": 58,
+    "test_a_refused_check_leaves_no_tree_behind": 4,
+    "test_a_builders_reading_takes_its_vendor_from_its_own_launch": 3,
+    "test_a_check_whose_tree_cant_be_built_leaves_no_folder_behind": 4,
+    "test_1011_a_comment_that_quotes_the_report_marker_is_set_aside_not_counted": 58,
+    "test_a_row_readers_report_counts_on_a_mechanical_change_with_no_settled_artifact": 46,
+}
+
+
 PROBE = ("import json, sys; sys.path.insert(0, sys.argv[1]); import launch_tree; "
          "h = launch_tree.stretch_holding(sys.argv[2]); "
          "print(json.dumps({'state': h.state, 'dispatch': (h.launch or {}).get('dispatch_id'), "

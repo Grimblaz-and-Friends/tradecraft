@@ -17,6 +17,19 @@ import dispatch_seat as seat
 import run_lifecycle as lifecycle
 from test_dispatch_seat import configure, job, primary_template, record, seen  # noqa: F401 - fixtures
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_978_seat_notice_states_the_limit": 8,
+    "test_978_unlaunched_attempt": 8,
+    "test_978_a_fallback_after_a_spawned_primary_gets_the_whole_limit": 9,
+    "test_978_a_fallback_whose_turn_comes_after_the_cap_is_not_started": 8,
+    "test_978_late_fallback_leaves_no_bundle": 11,
+    "test_978_the_entrance_line_names_the_spawned_attempt": 8,
+    "test_978_late_fallback_after_an_unspawned_primary_still_spawns_by_the_cap": 10,
+    "test_978_a_fallback_refused_after_a_late_primary_keeps_the_primarys_record": 10,
+    "test_978_a_fallbacks_turn_tells_the_entrance_the_window_is_withdrawn": 9,
+}
+
 
 def started_back(seconds):
     return time.monotonic() - seconds

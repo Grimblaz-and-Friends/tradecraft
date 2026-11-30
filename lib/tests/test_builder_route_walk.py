@@ -23,6 +23,15 @@ import handoff  # noqa: E402
 import route_fixture  # noqa: E402
 import work  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_a_builder_taking_the_handoffs_steps_in_order_is_led_to_ready_reported": 72,
+    "test_a_builder_that_finished_cold_reading_first_is_asked_for_nothing_again": 6,
+    "test_a_named_reading_before_the_criterion_reports_is_refused_naming_the_reader": 4,
+    "test_the_owed_readers_come_from_the_handoff_and_clear_on_a_counting_report": 4,
+}
+
+
 KEYS = [step.key for step in handoff.BUILDER_STEPS]
 REVIEWER = "reviewer-bot"
 # What the route fixture's decision sets on the entrance in place of GitHub.

@@ -14,6 +14,42 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cold_reader  # noqa: E402
 from test_cold_reader import repository, build  # noqa: E402,F401
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_a_record_seals_its_reader_round_and_seat": 92,
+    "test_a_first_reading_launches_two_readers_together_each_on_its_own_tree_and_record": 99,
+    "test_neither_reader_is_told_or_carries_anything_of_the_others_account": 99,
+    "test_a_reader_list_that_cannot_be_read_refuses_the_reading_before_anything_exists": 25,
+    "test_each_readers_record_and_request_name_its_list_place_and_what_was_passed_over": 99,
+    "test_a_reader_ending_without_an_account_is_replaced_by_the_next_entry_and_the_round_still_clears": 150,
+    "test_with_no_entry_left_the_surviving_readers_entry_reads_again_and_the_round_says_one_model": 173,
+    "test_a_round_whose_every_entry_fails_ends_nonzero_naming_each_ending": 173,
+    "test_a_per_issue_override_reads_first_and_a_reread_has_one_reader": 157,
+    "test_with_no_override_a_reread_is_the_first_launchable_entry": 157,
+    "test_each_reader_is_staffed_against_the_builder_and_runs_one_attempt": 99,
+    "test_a_seat_told_to_withhold_its_fallback_runs_one_attempt_while_others_keep_theirs": 14,
+    "test_with_no_machine_file_the_records_name_the_shipped_list": 99,
+    "test_an_adopter_with_one_vendor_on_its_list_gets_two_readers_on_it": 99,
+    "test_each_open_binds_its_own_readers_account_and_any_other_is_set_aside": 110,
+    "test_the_gate_holds_until_every_reader_of_the_round_has_its_open": 115,
+    "test_two_readers_flags_on_one_line_both_stand_and_an_acceptance_clears_only_its_readers": 104,
+    "test_neither_readers_first_reading_clears_the_others_flags": 100,
+    "test_either_readers_can_tell_no_orders_a_why_check": 117,
+    "test_the_next_fix_check_carries_every_standing_flag_of_both_readers_and_each_verdict_clears_its_own": 187,
+    "test_a_clean_closes_the_round_only_after_both_opens_and_the_builders_review": 119,
+    "test_a_flag_outside_the_change_in_either_readers_account_stands_nowhere": 117,
+    "test_the_release_report_gives_each_reader_its_model_cost_flags_overlap_fixes_and_acceptances": 148,
+    "test_a_ready_record_names_every_readers_report_of_the_latest_round": 177,
+    "test_the_reviewers_read_report_dates_the_first_reading_by_its_rounds_earliest_launch": 97,
+    "test_the_pair_situation_picks_two_readers_with_codex_held_and_prints_both_trees": 106,
+    "test_judge_and_report_pair_print_the_gates_reading_and_each_readers_row": 115,
+    "test_pick_reads_the_list_in_the_home_it_is_given_and_names_a_broken_line": 3,
+    "test_an_open_set_aside_for_its_staffing_reserves_nothing_for_its_corrected_repost": 108,
+    "test_a_clean_is_checked_against_the_reader_of_its_round_whose_staffing_it_names": 120,
+    "test_a_first_reading_left_with_one_account_is_no_reading_and_the_first_reading_is_owed_again": 144,
+}
+
+
 LIB = Path(__file__).resolve().parents[1]
 STANDARD = LIB.parent / "skills" / "authoring" / "references" / "code-reasons.md"
 FROZEN = LIB / "tests" / "fixtures" / "cold_reader_prompts_v1_v2.json"

@@ -15,6 +15,21 @@ sys.path.insert(0, str(LIB))
 import change_cost as cost
 import dispatch_record as records
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_subprocess_cli_renders_mixed_store_and_leaves_bundle_bytes_unchanged": 1,
+    "test_invalid_non_dispatch_inputs_still_fail_cli": 1,
+    "test_missing_rate_card_remains_a_cli_failure": 1,
+    "test_close_commands_default_holder_inclusion_override_and_exact_repo": 3,
+    "test_malformed_holder_dispatch_is_an_unknown_cli_contribution": 1,
+    "test_cli_prices_a_haiku_5_5_reply_at_its_tier": 1,
+    "test_withheld_sonnet_takes_the_runtime_list_charge_labelled": 1,
+    "test_guidance_names_each_vendor_page_entry_and_file": 1,
+    "test_the_report_writes_neither_price_file_and_survives_a_damaged_one": 2,
+    "test_a_cli_report_outside_a_repository_names_the_file_to_create": 2,
+    "test_keep_warm_path_defaults_to_the_changes_record_and_the_cli_overrides_it": 2,
+}
+
 
 WHEN = "2026-09-19T12:00:00+00:00"
 

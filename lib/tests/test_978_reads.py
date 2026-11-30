@@ -19,6 +19,19 @@ import preflight
 import run_lifecycle
 import seat_process as process
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_978_read_bound_stops_what_it_started": 2,
+    "test_978_read_never_passes_cleanup_end": 1,
+    "test_978_refused_containment_falls_back": 5,
+    "test_978_one_process_per_read": 2,
+    "test_978_read_is_whole_or_refused": 3,
+    "test_978_a_write_that_exited_0_is_done_even_when_its_pipe_was_held": 2,
+    "test_978_stream_bound_reaches_an_escapee_adopted_after_the_stop": 2,
+    "test_978_stream_cleanup_waits_for_a_running_expiry": 1,
+}
+
+
 PYTHON = getattr(sys, "_base_executable", sys.executable)
 # Each fixture's processes outlast any bound under test by sleeping this long.
 HOLD_SECONDS = 60

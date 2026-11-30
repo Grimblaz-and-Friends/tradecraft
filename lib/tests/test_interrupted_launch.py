@@ -17,6 +17,16 @@ import work
 from test_work import state, registry_row, MECHANICAL
 from fixtures.frozen_tree import FrozenTree, frozen_tree
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_exit_clock_excludes_delay_after_the_launcher_has_exited": 2,
+    "test_frozen_tree_carries_only_owned_process_handles": 2,
+    "test_frozen_parent_cannot_exit_after_its_child_is_terminated": 1,
+    "test_hard_killed_real_launcher_keeps_session_and_output": 128,
+    "test_978_entrance_returns_with_its_record_before_the_printed_time": 62,
+}
+
+
 LIB = Path(__file__).resolve().parents[1]
 # The time from the call to the recipient's spawn in these fixtures, well under this on any machine.
 SPAWN_SLACK_SECONDS = 15

@@ -12,6 +12,15 @@ sys.path.insert(0, str(LIB))
 import launch_bound
 import tree_write_guard as guard
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_ac3_link_inside_the_tree_pointing_outside_is_refused": 2,
+    "test_ac1_hook_process_denies_logs_and_fails_closed": 3,
+    "test_ac4_self_test_has_its_own_log_and_a_broken_guard_refuses_preparation": 10,
+    "test_1011_every_logged_decision_carries_its_utc_time_and_a_refusal_keeps_it": 2,
+}
+
+
 SESSION = "f3e5084f-7317-4d52-9d4f-fa0cdffc3775"
 
 

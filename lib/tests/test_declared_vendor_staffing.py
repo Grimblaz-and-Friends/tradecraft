@@ -22,6 +22,17 @@ import work  # noqa: E402
 # The builder-mode check fixtures, reused so these seats run the same composed check those tests drive.
 from test_builder_mode import arguments, check_source, composed, holding, PostingTransport  # noqa: E402,F401
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_a_seat_under_a_hand_builder_declaring_claude_is_degraded_for_the_declared_vendor": 80,
+    "test_a_seat_under_a_hand_builder_declaring_another_vendor_stays_on_claude_and_is_cross_vendor": 80,
+    "test_a_seat_under_a_launched_claude_builder_keeps_the_owner_selected_reason_without_the_fields": 80,
+    "test_a_hand_builders_cold_reading_is_staffed_against_its_declared_vendor": 133,
+    "test_a_builders_reading_refused_for_its_form_is_never_posted": 203,
+    "test_a_launched_claude_builders_cold_reading_keeps_the_owner_selected_reason_without_the_fields": 123,
+}
+
+
 STAND_IN = Path(__file__).resolve().parent / "seat_cli.py"
 # The holding fixture replaces the tree check; a hand-started record is held only by the real one.
 TREE_CHECK = launch_tree.stretch_holding

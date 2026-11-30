@@ -11,6 +11,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import probe_codex_reader as probe  # noqa: E402
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_main_end_to_end_with_a_stand_in_codex_is_shown": 8,
+}
+
+
 dispatch_seat = probe.dispatch_seat
 
 

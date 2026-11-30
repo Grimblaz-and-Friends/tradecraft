@@ -18,6 +18,12 @@ import launch_release
 import release_fixture
 from release_fixture import GADGET, MARKET, WIDGET, Home
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_the_driver_lists_and_runs_a_scenario_from_the_command_line": 2,
+}
+
+
 WIDGET_V1 = f"cache/{MARKET}/{WIDGET}/1.0.0"
 GADGET_V3 = f"cache/{MARKET}/{GADGET}/3.0.0"
 UPKEEP = {"synced/account-1/.marketplaces.json": "synced-marketplaces",

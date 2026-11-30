@@ -8,6 +8,16 @@ LIB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LIB))
 import brief
 
+# The most programs each named test may start.
+PROGRAM_STARTS = {
+    "test_cli_runs_from_an_arbitrary_directory_and_states_its_limit": 1,
+    "test_cli_names_every_missing_element_on_standard_error": 1,
+    "test_cli_names_an_invalid_utf8_file_with_ascii_output": 1,
+    "test_cli_names_an_unreadable_input": 1,
+    "test_cli_help_is_ascii_and_successful": 1,
+}
+
+
 SCRIPT = LIB / "brief.py"
 
 
