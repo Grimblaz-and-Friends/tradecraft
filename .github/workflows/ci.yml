@@ -43,3 +43,18 @@ jobs:
         run: |
           python -m pip install -r requirements-dev.txt
           python -m pytest -p tools.starts.checker tools/tests skills lib/tests -q -n auto --dist loadfile
+      - name: TEMPORARY paired recording on Windows (#1021 E3)
+        if: always() && runner.os == 'Windows'
+        env:
+          TRADECRAFT_RECORD_STARTS: ${{ runner.temp }}/paired-starts
+        run: python -m pytest -p tools.starts.checker -p tools.starts.paired tools/tests skills lib/tests -q -n auto --dist loadfile
+      - name: TEMPORARY paired summary (#1021 E3)
+        if: always() && runner.os == 'Windows'
+        run: python tools/starts/paired_summary.py "${{ runner.temp }}/paired-starts"
+      - name: TEMPORARY keep the paired recording (#1021 E3)
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: paired-starts
+          path: ${{ runner.temp }}/paired-starts
+          retention-days: 7
