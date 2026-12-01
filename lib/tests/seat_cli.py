@@ -37,7 +37,7 @@ if native:
         print(json.dumps(value), flush=True)
 
     def notify(method, **params):
-        # Every record of the native form carries the time it was emitted.
+        # A notification of the native form carries the time it was emitted.
         emit({"method": method, "params": {"threadId": session, "turnId": turn, **params},
               "emittedAtMs": int(time.time() * 1000)})
     for line in sys.stdin.buffer:

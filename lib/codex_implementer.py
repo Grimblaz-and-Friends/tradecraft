@@ -1,4 +1,7 @@
-"""One owned native Codex turn, with explicit RPC and turn attribution."""
+"""One owned native Codex turn, with explicit RPC and turn attribution.
+
+A builder's turn also names its sandbox's writable root and its approver here. Design: lib/DESIGN.md#a-codex-builder
+"""
 from __future__ import annotations
 
 import json

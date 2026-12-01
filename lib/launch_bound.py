@@ -1269,7 +1269,8 @@ def named_targets(calls: list[dict], *, root: Path, copies: list[str], branches:
     for call in calls:
         agent_bases = bases.setdefault(call["agent"], {root_text})
         if isinstance(call.get("cwd"), str) and call["cwd"]:
-            # A Codex step names the folder it ran in, which a relative path in it is read from.
+            # A Codex step names the folder it ran in, which a relative path in it is read from; it stays a base, as a
+            # folder a command changed to does, since a base only adds copies named and so held.
             agent_bases.add(_normal_path(_normal_text(call["cwd"], home_text, windows)))
         for raw in call["strings"]:
             whole = _whole_arguments(raw)

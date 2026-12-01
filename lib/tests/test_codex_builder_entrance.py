@@ -192,7 +192,7 @@ def test_1042_a_ready_codex_builder_is_sent_back_or_caught_up_on_its_own_thread(
 
 def test_1042_a_by_hand_codex_builder_is_resumed_by_hand_and_starts_nothing(tmp_path, quiet_report, launches,
                                                                            capsys):
-    # --by-hand is unchanged: a hand-started record's resume reopens it and prints the text.
+    # A hand-started record's resume reopens it and prints the text, whatever its vendor.
     state = with_pull_request(stored(tmp_path, *PLANNED))
     launch_tree.write_hand_record(work.records.default_record_root(), work=WORK, vendor="codex", model="m",
                                   handoff={"dispatch": "b" * 32, "holder_session_id": HOLDER_SESSION})

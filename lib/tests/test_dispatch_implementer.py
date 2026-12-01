@@ -2814,7 +2814,7 @@ def test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison(job
     logged = record(args)
     store = implementer.records.default_record_root()
     assert request["started_by"] == "launch" and request["requested"]["vendor"] == "codex"
-    # C2: the one writable folder, named the same on the record, the command and the thread it started.
+    # The one writable folder, named the same on the record, the command and the thread it started.
     forward = str(store).replace("\\", "/")
     assert request["sandbox"] == {"mode": "workspace-write", "writable_roots": [forward], "approver": "auto_review"}
     argv = seen(args)["argv"]
@@ -2828,12 +2828,12 @@ def test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison(job
                                                "TRADECRAFT_STRETCH_WORK": "o/r#5"}
     pointer = json.loads((store / "stretch-launches" / f"{request['dispatch_id']}.json").read_bytes())
     assert (pointer["vendor"], pointer["session_id"]) == ("codex", CODEX_THREAD)
-    # C10: the notice carries the lease, the reviewer and the GitHub sentence, and nothing of Claude's tools.
+    # The notice carries the lease, the reviewer and the GitHub sentence, and nothing of Claude's tools.
     notice = request["launch_controls"]["notice"]
     assert "request approval for that same step" in notice and "stop rule" in notice
     assert implementer.github_allowance.CODEX_UNCHECKED in notice and "A refused command fails" not in notice
     assert not any(word in notice for word in ("Bash timeout", "file-editing tools", "background work"))
-    # C4(b, c): the comparison ran, and found the write outside the tree and not the one inside it.
+    # The comparison ran, and found the write outside the tree and not the one inside it.
     assert request["write_bound"]["file_tools"]["applies"] is False
     assert request["write_bound"]["comparison"]["coverage"]
     found = [entry["path"] for entry in logged["launch_comparison"]["findings"]]
@@ -2841,10 +2841,10 @@ def test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison(job
     assert not any(path.replace("\\", "/").endswith("inside.txt") for path in found), found
     # The pointer gains the thread's id after the first snapshot, and that write is the launcher's own.
     assert not any(entry["item"] == "own-pointer" for entry in logged["launch_comparison"]["findings"])
-    # C5: its own GitHub calls went unchecked and its launched checks carry the hook.
+    # Its own GitHub calls went unchecked and its launched checks carry the hook.
     bound = logged["github_write_bound"]
     assert bound["command_check"]["status"] == "not-run" and bound["launched_checks"].startswith("checked")
-    # C12: each reviewer decision the stream carried.
+    # Each reviewer decision the stream carried.
     assert [(d["status"], d["command"]) for d in logged["reviewer_decisions"]] == [
         ("approved", "Set-Content outside.txt"), ("declined", "gh pr merge 5")]
 

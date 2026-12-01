@@ -270,7 +270,7 @@ def cloud_notice(stage: str, prompt: bytes) -> bytes:
 # A Codex builder's own commands go unchecked (`prepare_codex`), so its notice says so in place of the refusal a
 # checked launch is told of. Design: lib/DESIGN.md#a-codex-builder
 CODEX_UNCHECKED = ("The practice checks none of your own GitHub commands, so none of them is refused, the forms "
-                   "that sentence calls refused included: keep to that allowance and those forms yourself. The "
+                   "that allowance calls refused included: keep to that allowance and those forms yourself. The "
                    "checks you launch through the entrance are checked.")
 CODEX_LAUNCHED_CHECKS = ("checked: each check the builder launches through the entrance carries its own allowance "
                          "and command check, and a Claude session it starts carries this launch's child settings")

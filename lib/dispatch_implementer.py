@@ -511,11 +511,41 @@ def _validate_stretch(args: argparse.Namespace) -> None:
         raise ImplementerError("cloud builds keep the relay route")
 
 
-def codex_stretch_notice(allocation_seconds: float, allowance: dict, *, leased: bool = True) -> bytes:
+def _stretch_parts(args, child_env: dict, dispatch_id: str, request_path: Path, record_path: Path,
+                   root: Path) -> Path:
+    """What a stretch adds to either vendor's launch before its comparison: its variables and its pointer.
+
+    The builder's shell children inherit the first two variables; the worker names its job from the third and
+    drops it. The pointer is where the tree check reads which stretch launches may hold a process, written before
+    the comparison's first snapshot so its removal or rewrite is held; a fresh Codex launch's names no session until
+    its thread starts. Design: lib/DESIGN.md#a-builders-own-checks-and-writes, lib/DESIGN.md#a-codex-builder
+    """
+    child_env.update({STRETCH_DISPATCH: dispatch_id, STRETCH_WORK: args.work, launch_tree.JOB_VARIABLE: dispatch_id})
+    return launch_tree.write_pointer(
+        records.default_record_root(), dispatch_id=dispatch_id, work=args.work, request=request_path,
+        run=record_path, session_id=args.resume or args.session_id, launcher=lifecycle.process_identity(),
+        root=root, vendor=args.vendor)
+
+
+def _plan_comparison(args, root: Path, env: dict, output: Path, request_path: Path, dispatch_id: str,
+                     pointer: Path | None):
+    """The launch's before-and-after comparison, or None and why it could not be planned."""
+    try:
+        return launch_bound.Comparison(
+            root=root, env=env, launcher_plugin=Path(__file__).resolve().parent.parent, own_output=output,
+            own_request=request_path, holder_session_id=args.holder_session_id, dispatch_id=dispatch_id,
+            refs=True, own_pointer=pointer, own_row_resnapshot=args.stage == STRETCH), None
+    except (OSError, ValueError, TypeError) as exc:
+        return None, f"coverage could not be planned: {exc}"
+
+
+def codex_stretch_notice(allocation_seconds: float, allowance: dict, *, leased: bool = True,
+                         stated: bool = False) -> bytes:
     """What a Codex builder is told beyond its handoff: its time, its reviewer, and what checks its GitHub calls.
 
     It says nothing of Claude's tools, which a Codex builder hasn't; a launch with no lease, as a direct one may
-    be, is told its fixed stop instead. Design: lib/DESIGN.md#a-codex-builder
+    be, is told its fixed stop instead, and one whose dispatch already states its allowance isn't told it twice.
+    Design: lib/DESIGN.md#a-codex-builder
     """
     seconds = f"{allocation_seconds:.3f}".rstrip("0").rstrip(".")
     return ("Launcher notice: " + (LEASE_NOTICE.format(seconds=seconds) if leased else
@@ -524,8 +554,9 @@ def codex_stretch_notice(allocation_seconds: float, allowance: dict, *, leased: 
               "on when Codex's reviewer approves it. A declined check is one you cannot launch, which the handoff's "
               "stop rule names; any other declined step is a write you may not make, which your readiness record's "
               "`decisions` names with why the work needs it.\n"
-            + "Launcher GitHub write bound: " + github_allowance.sentence(allowance) + " "
-            + github_allowance.CODEX_UNCHECKED + "\n").encode("utf-8")
+            + "Launcher GitHub write bound: "
+            + ("Your handoff states your GitHub allowance." if stated else github_allowance.sentence(allowance))
+            + " " + github_allowance.CODEX_UNCHECKED + "\n").encode("utf-8")
 
 
 def _require_lineage_branch(root: Path, branch: str) -> None:
@@ -1145,11 +1176,8 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                 effective_prompt = effective_prompt + b"\n\n" + notice
                 composition["effective_input_sha256"] = hashlib.sha256(effective_prompt).hexdigest()
                 child_env = claude_launch_env(child_env, allocation)
-                if args.stage == STRETCH:
-                    # The builder's shell children inherit both; the worker names its job from the
-                    # third and drops it. Design: lib/DESIGN.md#a-builders-own-checks-and-writes
-                    child_env.update({STRETCH_DISPATCH: dispatch_id, STRETCH_WORK: args.work,
-                                      launch_tree.JOB_VARIABLE: dispatch_id})
+                pointer = (_stretch_parts(args, child_env, dispatch_id, request_path, record_path, root)
+                           if args.stage == STRETCH else None)
                 guard = intent["write_guard"]["config"]
                 bound_notice = claude_write_bound_notice(guard["root"], launch_bound.allowed_scratchpad(guard),
                                                          stretch=args.stage == STRETCH)
@@ -1163,32 +1191,16 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                     write_bound_notice=bound_notice)
                 write_guard_log = Path(intent["write_guard"]["log"])
                 args.stretch_guard_log = write_guard_log
-                comparison_error = None
-                pointer = None
-                if args.stage == STRETCH:
-                    # Where the tree check reads which stretch launches may hold a process; written
-                    # before the comparison's first snapshot, so its removal or rewrite is held.
-                    pointer = launch_tree.write_pointer(
-                        records.default_record_root(), dispatch_id=dispatch_id, work=args.work,
-                        request=request_path, run=record_path,
-                        session_id=args.resume or args.session_id,
-                        launcher=lifecycle.process_identity(), root=root, vendor="claude")
-                try:
-                    comparison = launch_bound.Comparison(
-                        root=root, env=child_env, launcher_plugin=Path(__file__).resolve().parent.parent,
-                        own_output=output, own_request=request_path,
-                        holder_session_id=args.holder_session_id, dispatch_id=dispatch_id, refs=True,
-                        own_pointer=pointer, own_row_resnapshot=args.stage == STRETCH)
-                except (OSError, ValueError, TypeError) as exc:
-                    comparison, comparison_error = None, f"coverage could not be planned: {exc}"
+                comparison, comparison_error = _plan_comparison(args, root, child_env, output, request_path,
+                                                                dispatch_id, pointer)
                 request["write_bound"] = launch_bound.write_bound_record(
                     file_tools=launch_bound.file_tools_record(intent["write_guard"], intent["override_sha256"]),
                     memory=launch_bound.memory_record(), comparison=comparison, comparison_error=comparison_error)
             if args.vendor == "codex" and args.stage == STRETCH and command is not None and not preparation_error:
-                # What a stretch adds is the same for either vendor; the file-tool guard is Claude's alone.
                 # Design: lib/DESIGN.md#a-codex-builder
                 notice = codex_stretch_notice(allocation, allowance,
-                                              leased=getattr(args, "lease_seconds", None) is not None)
+                                              leased=getattr(args, "lease_seconds", None) is not None,
+                                              stated=not github_notice)
                 effective_prompt = effective_prompt + b"\n\n" + notice
                 composition["effective_input_sha256"] = hashlib.sha256(effective_prompt).hexdigest()
                 request["launch_controls"] = {"notice": notice.decode("utf-8"),
@@ -1198,23 +1210,10 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                 # Its commands are not a Claude session, so they carry none: the holder's would be inherited.
                 child_env = {name: value for name, value in child_env.items()
                              if name != "CLAUDE_CODE_SESSION_ID"}
-                child_env.update({STRETCH_DISPATCH: dispatch_id, STRETCH_WORK: args.work,
-                                  launch_tree.JOB_VARIABLE: dispatch_id})
-                comparison_error = None
-                # Codex names its thread only once it starts, so a fresh launch's pointer gains it then.
-                pointer = launch_tree.write_pointer(
-                    records.default_record_root(), dispatch_id=dispatch_id, work=args.work,
-                    request=request_path, run=record_path, session_id=args.resume,
-                    launcher=lifecycle.process_identity(), root=root, vendor="codex")
+                pointer = _stretch_parts(args, child_env, dispatch_id, request_path, record_path, root)
                 args.stretch_pointer = pointer
-                try:
-                    comparison = launch_bound.Comparison(
-                        root=root, env=child_env, launcher_plugin=Path(__file__).resolve().parent.parent,
-                        own_output=output, own_request=request_path,
-                        holder_session_id=args.holder_session_id, dispatch_id=dispatch_id, refs=True,
-                        own_pointer=pointer, own_row_resnapshot=True)
-                except (OSError, ValueError, TypeError) as exc:
-                    comparison, comparison_error = None, f"coverage could not be planned: {exc}"
+                comparison, comparison_error = _plan_comparison(args, root, child_env, output, request_path,
+                                                                dispatch_id, pointer)
                 request["write_bound"] = launch_bound.write_bound_record(
                     file_tools=launch_bound.codex_file_tools_record(), memory=None, comparison=comparison,
                     comparison_error=comparison_error)

@@ -103,6 +103,7 @@ class Review:
     command: str | None
 
     def record(self) -> dict[str, object]:
+        # The first line names the step, as a step's own account does; the launch's log keeps the whole command.
         lines = (self.command or "").strip().splitlines()
         return {"status": self.status, "risk": self.risk, "at": self.at.isoformat() if self.at else None,
                 "target": self.target, "command": lines[0] if lines else None}
@@ -174,6 +175,8 @@ class Reader:
             self._active(at)
             review = params.get("review")
             if method == REVIEW_COMPLETED and isinstance(review, dict):
+                # The spike saw these fields without their exact place or spelling, so each is read where a release
+                # may put it; a field not found leaves the decision recorded without it.
                 target = params.get("targetItemId") or review.get("targetItemId")
                 target = target if isinstance(target, str) else None
                 command = command_text(params.get("command") or review.get("command"))
