@@ -648,6 +648,67 @@ def test_a_version_already_the_bases_needs_nothing():
                              "base_value", "pr_value", "value", "reason"}
 
 
+def answering(monkeypatch, answers):
+    """Hand _git a stand-in that answers each question by its first words, and record what was asked."""
+    asked = []
+    def git(arguments, cwd):
+        asked.append(list(arguments))
+        for prefix, (returncode, stdout) in answers.items():
+            if tuple(arguments[:len(prefix)]) == prefix:
+                return subprocess.CompletedProcess(arguments, returncode, stdout, b"fixture" if returncode else b"")
+        pytest.fail(f"asked {arguments}")
+    monkeypatch.setattr(work, "_git", git)
+    return asked
+
+
+MERGED_OID = "b" * 40
+FIELD_ONLY_CHANGE = {
+    ("diff", "--no-renames", "--raw"): (0, b":100644 100644 aaaaaaa bbbbbbb M\0version.json\0"),
+    ("ls-tree",): (0, f"100644 blob {MERGED_OID}\tversion.json".encode() + b"\0"),
+    ("cat-file", "blob"): (0, b'{"version":"1.3.0","name":"fixture"}\n'),
+}
+
+
+def test_the_merged_declared_file_is_read_once_when_the_count_turns_on_its_field(monkeypatch):
+    asked = answering(monkeypatch, FIELD_ONLY_CHANGE)
+    decision = work._merge_version_decision(Path("root"), "s", "p", SPEC, RULES, merged="t",
+                                            base=(BASE_DOCUMENT, "1.4.0"))
+    assert [question[:2] for question in asked] == [["diff", "--no-renames"], ["ls-tree", "-z"], ["cat-file", "blob"]]
+    assert asked[1][3] == "t"
+    assert decision["declared_field_only"] is True and decision["paths"] == [] and decision["owed"] is False
+    assert decision["pr_value"] == "1.3.0" and decision["value"] == "1.4.0"
+
+
+def test_an_unreadable_merged_file_refuses_unless_the_field_conflicted(monkeypatch):
+    unreadable = {**FIELD_ONLY_CHANGE, ("ls-tree",): (128, b"")}
+    answering(monkeypatch, unreadable)
+    with pytest.raises(work.WorkError, match="cannot inspect committed policy version.json"):
+        work._merge_version_decision(Path("root"), "s", "p", SPEC, RULES, merged="t", base=(BASE_DOCUMENT, "1.4.0"))
+    asked = answering(monkeypatch, {**unreadable, ("merge-base",): (0, b"m\n"),
+                                    ("diff", "--no-renames", "--name-only"): (0, b"version.json\0")})
+    decision = work._merge_version_decision(Path("root"), "s", "p", SPEC, RULES, merged="t", field_conflicted=True,
+                                            pr_value="1.3.0", base=(BASE_DOCUMENT, "1.4.0"))
+    assert decision["paths"] == ["version.json"] and decision["value"] == "1.5.0"
+    assert [question[0] for question in asked] == ["diff", "ls-tree", "merge-base", "diff"]
+
+
+def test_a_resolved_field_conflict_reads_no_merged_file(monkeypatch):
+    asked = answering(monkeypatch, FIELD_ONLY_CHANGE)
+    decision = work._merge_version_decision(
+        Path("root"), "s", "p", SPEC, RULES, merged="t", field_conflicted=True, pr_value="1.3.0",
+        declared_override=b'{"version":"1.4.0","name":"fixture"}\n', base=(BASE_DOCUMENT, "1.4.0"))
+    assert [question[0] for question in asked] == ["diff"]
+    assert decision["declared_field_only"] is True and decision["value"] == "1.4.0"
+    assert decision["reason"] == "not owed: field set back to the base's 1.4.0 (the change carried 1.3.0)"
+
+
+def test_the_declared_base_is_read_when_it_is_not_handed_on(monkeypatch):
+    asked = answering(monkeypatch, {("ls-tree",): (0, b""), ("diff", "--no-renames", "--raw"): (0, b"")})
+    decision = work._merge_version_decision(Path("root"), "s", "pinned", SPEC, RULES, merged="t")
+    assert asked[0][:4] == ["ls-tree", "-z", "--full-tree", "pinned"]
+    assert decision["base_value"] is None and decision["value"] is None
+
+
 def test_no_declaration_decides_nothing():
     assert work._merge_version_decision(Path("unused"), "s", "p", None, RULES, merged="t") is None
 
