@@ -172,7 +172,7 @@ def test_second(two_programs):
 # ---------------------------------------------------------------- where nested git is read, from values
 
 def performance_line(command, seconds="0.007549100", at="18:31:22.458892", indent=""):
-    """One `git command:` line as git 2.50 writes it when a git process exits."""
+    """One `git command:` line in the form git writes it when a git process exits."""
     return f"{at} trace.c:416             performance: {seconds} s: {indent}git command: {command}\n"
 
 
@@ -204,7 +204,6 @@ def test_an_absent_trace_counts_nothing(tmp_path, source):
 
 
 def plant_trace(source, target, processes):
-    """What `processes` git processes leave behind in the source's target."""
     if isinstance(source, checker.Trace2):
         os.mkdir(target)
         for number in range(processes):
@@ -218,7 +217,6 @@ def plant_trace(source, target, processes):
 @pytest.mark.parametrize("popen, traced, direct, nested, count", [
     (0, 0, 0, 0, 0),
     (2, 3, 0, 0, 5),
-    # One of the hook's two was a git started with this window's trace, so its trace is not counted again.
     (2, 3, 1, 0, 4),
     # A git the test started and killed left no trace, so it takes off the one a launched program's git left.
     (2, 1, 2, 0, 2),

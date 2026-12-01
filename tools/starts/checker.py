@@ -30,13 +30,11 @@ NOT_WHOLE = "part of the suite"
 
 # ---------------------------------------------------------------- where nested git is read
 
-# The line git's performance trace writes once for each git process, as it exits; its arguments may span lines,
-# and it is indented when the process exits inside one of git's own timed regions.
+# Anchored on git's own prefix so wrapped arguments add nothing; git indents it on exit inside a timed region.
 PERFORMANCE_LINE = re.compile(r"^\d{2}:\d{2}:\d{2}\.\d+ \S+:\d+ +performance: \d+\.\d+ s: +git command: ", re.M)
 
 
 def git_processes_in(text):
-    """How many git processes a performance trace's text records."""
     return len(PERFORMANCE_LINE.findall(text))
 
 
@@ -70,7 +68,7 @@ class Performance:
         try:
             text = Path(target).read_text(encoding="utf-8", errors="replace")
         except OSError:
-            return 0
+            return 0  # absent until a git writes; any other failed read must not break the test's teardown
         return git_processes_in(text)
 
     def remove(self, target):
@@ -81,8 +79,7 @@ class Performance:
 
 
 def source_for(platform):
-    # Trace2 roughly doubles a git start on Windows and costs under a millisecond on POSIX, where a line
-    # written at exit could come twice or late from a git that forks to detach.
+    # Trace2 slows each Windows git start; on POSIX it is cheap, and a forking git can't double it as an exit line.
     return Performance() if platform == "win32" else Trace2()
 
 
@@ -92,7 +89,8 @@ SOURCE = source_for(sys.platform)
 # ---------------------------------------------------------------- counting
 
 def window_count(popen, traced, direct_traced, nested):
-    # A git this process started writes a trace too; count that start once.
+    # A git this process started writes a trace too; count that start once. On Windows one that leaves no line,
+    # killed or still running, hides a nested git there, which CI's Ubuntu job still counts.
     return popen + max(0, traced - direct_traced) + nested
 
 
