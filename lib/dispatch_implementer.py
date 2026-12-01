@@ -511,16 +511,19 @@ def _validate_stretch(args: argparse.Namespace) -> None:
         raise ImplementerError("cloud builds keep the relay route")
 
 
-def codex_stretch_notice(allocation_seconds: float, allowance: dict) -> bytes:
-    """What a Codex builder is told beyond its handoff: its lease, its reviewer, and what checks its GitHub calls.
+def codex_stretch_notice(allocation_seconds: float, allowance: dict, *, leased: bool = True) -> bytes:
+    """What a Codex builder is told beyond its handoff: its time, its reviewer, and what checks its GitHub calls.
 
-    It says nothing of Claude's tools, which a Codex builder hasn't. Design: lib/DESIGN.md#a-codex-builder
+    It says nothing of Claude's tools, which a Codex builder hasn't; a launch with no lease, as a direct one may
+    be, is told its fixed stop instead. Design: lib/DESIGN.md#a-codex-builder
     """
     seconds = f"{allocation_seconds:.3f}".rstrip("0").rstrip(".")
-    return ("Launcher notice: " + LEASE_NOTICE.format(seconds=seconds)
+    return ("Launcher notice: " + (LEASE_NOTICE.format(seconds=seconds) if leased else
+                                   f"This launch stops you after {seconds} seconds, and nobody renews it.\n")
             + "Where your sandbox refuses a step the handoff asks for, request approval for that same step and go "
-              "on when Codex's reviewer approves it. A step it declines is a check you cannot launch or a step you "
-              "cannot take, and the handoff's stop rule says what follows.\n"
+              "on when Codex's reviewer approves it. A declined check is one you cannot launch, which the handoff's "
+              "stop rule names; any other declined step is a write you may not make, which your readiness record's "
+              "`decisions` names with why the work needs it.\n"
             + "Launcher GitHub write bound: " + github_allowance.sentence(allowance) + " "
             + github_allowance.CODEX_UNCHECKED + "\n").encode("utf-8")
 
@@ -1184,7 +1187,8 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
             if args.vendor == "codex" and args.stage == STRETCH and command is not None and not preparation_error:
                 # What a stretch adds is the same for either vendor; the file-tool guard is Claude's alone.
                 # Design: lib/DESIGN.md#a-codex-builder
-                notice = codex_stretch_notice(allocation, allowance)
+                notice = codex_stretch_notice(allocation, allowance,
+                                              leased=getattr(args, "lease_seconds", None) is not None)
                 effective_prompt = effective_prompt + b"\n\n" + notice
                 composition["effective_input_sha256"] = hashlib.sha256(effective_prompt).hexdigest()
                 request["launch_controls"] = {"notice": notice.decode("utf-8"),

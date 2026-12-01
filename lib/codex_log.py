@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
+import shlex
 
 FORM = "codex-app-server-v2"
 # Items that are the builder speaking or thinking, not acting; every other item kind is a step.
@@ -57,7 +58,7 @@ def command_text(value) -> str | None:
     if isinstance(value, str):
         return value
     if isinstance(value, list) and all(isinstance(part, str) for part in value):
-        return " ".join(value)
+        return shlex.join(value)  # Quoted, so an argument holding a space stays one path to the comparison.
     return None
 
 
@@ -88,8 +89,9 @@ class Step:
         return [text for text in (self.command, self.cwd, *self.paths) if text]
 
     def call(self) -> dict[str, object]:
-        """The step in the shape the launch comparison reads a Claude run's tool call."""
-        return {"id": self.identity, "name": self.tool, "agent": None, "strings": self.strings()}
+        """The step in the shape the launch comparison reads a Claude run's tool call, with the folder it ran in,
+        against which the comparison resolves the step's relative paths."""
+        return {"id": self.identity, "name": self.tool, "agent": None, "strings": self.strings(), "cwd": self.cwd}
 
 
 @dataclass

@@ -79,3 +79,10 @@ def test_the_reviewer_line_follows_the_last_steps_and_a_long_one_keeps_the_readi
     assert len(text.encode("utf-8")) <= check_in.LIMIT_BYTES
     [cut] = [line for line in text.splitlines() if line.startswith("Codex's reviewer")]
     assert len(cut) == 3 * check_in.NAMED_LIMIT and cut.endswith("...")
+
+
+def test_a_cut_line_is_counted_in_bytes_so_wide_characters_keep_the_reading_within_its_limit():
+    wide = chr(0x1F600) * 300  # four bytes each in UTF-8
+    cut = check_in._cut(wide, 100)
+    assert len(cut.encode("utf-8")) <= 100 and cut.endswith("...")
+    assert check_in._cut("plain ascii", 100) == "plain ascii"

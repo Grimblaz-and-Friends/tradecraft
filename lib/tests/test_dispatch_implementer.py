@@ -2849,6 +2849,17 @@ def test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison(job
         ("approved", "Set-Content outside.txt"), ("declined", "gh pr merge 5")]
 
 
+def test_1042_a_codex_builder_is_told_its_lease_only_where_it_has_one():
+    allowance = implementer.github_allowance.allowance_for(
+        "stretch", repository="o/r", branch="tradecraft/5-ab", pull_request=None, issue=5)
+    leased = implementer.codex_stretch_notice(7200, allowance).decode()
+    fixed = implementer.codex_stretch_notice(7200, allowance, leased=False).decode()
+    assert "renews while you are healthy" in leased and "renews while you are healthy" not in fixed
+    assert "stops you after 7200 seconds" in fixed
+    for text in (leased, fixed):
+        assert "`decisions`" in text and implementer.github_allowance.CODEX_UNCHECKED in text
+
+
 def test_1042_a_codex_stretch_whose_lease_ended_is_stopped_by_its_launcher(job, monkeypatch):
     args = codex_stretch(job, monkeypatch, {"sleep": 90}, lease_seconds=600)
     begin = implementer.lease.Follower.begin

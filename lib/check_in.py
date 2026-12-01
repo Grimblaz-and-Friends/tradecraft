@@ -44,7 +44,9 @@ def _short(head) -> str:
 
 
 def _cut(text: str, limit: int = NAMED_LIMIT) -> str:
-    return text if len(text) <= limit else text[:limit - 3] + "..."
+    # Counted in UTF-8 bytes, as the reading's limit is, so a line of wide characters stays within its share.
+    data = text.encode("utf-8")
+    return text if len(data) <= limit else data[:limit - 3].decode("utf-8", "ignore") + "..."
 
 
 def _group(report: dict) -> tuple:

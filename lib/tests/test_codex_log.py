@@ -137,11 +137,28 @@ def test_a_final_line_cut_short_is_skipped_until_it_is_whole():
 
 def test_calls_are_the_steps_in_the_shape_the_launch_comparison_reads():
     assert codex_log.calls(stream(*TURN_RECORDS)) == [
-        {"id": "call_1", "name": "Shell", "agent": None, "strings": ["git status", "C:/tree"]},
-        {"id": "fc_1", "name": "fileChange", "agent": None, "strings": ["lib/a.py", "lib/b.py"]},
-        {"id": "call_2", "name": "Shell", "agent": None, "strings": ["gh pr merge 5\ngh pr view 5", "C:/tree"]},
-        {"id": "call_3", "name": "Shell", "agent": None, "strings": ["Set-Content ../outside.txt x", "C:/tree"]}]
+        {"id": "call_1", "name": "Shell", "agent": None, "strings": ["git status", "C:/tree"], "cwd": "C:/tree"},
+        {"id": "fc_1", "name": "fileChange", "agent": None, "strings": ["lib/a.py", "lib/b.py"], "cwd": None},
+        {"id": "call_2", "name": "Shell", "agent": None, "strings": ["gh pr merge 5\ngh pr view 5", "C:/tree"],
+         "cwd": "C:/tree"},
+        {"id": "call_3", "name": "Shell", "agent": None, "strings": ["Set-Content ../outside.txt x", "C:/tree"],
+         "cwd": "C:/tree"}]
     assert codex_log.calls(b"") == []
+
+
+def test_a_command_given_as_arguments_keeps_each_argument_whole():
+    assert codex_log.command_text(["git", "-C", "../other checkout", "status"]) == "git -C '../other checkout' status"
+    assert codex_log.command_text(["git", "status"]) == "git status"
+
+
+def test_a_relative_path_in_a_step_is_read_from_the_folder_the_step_ran_in():
+    import launch_bound
+    step = codex_log.Step("call_1", "commandExecution", "git -C ../../other commit --allow-empty -m x",
+                          "D:/work/tree/subdir", None)
+    named = launch_bound.named_targets([step.call()], root=Path("D:/work/tree"),
+                                       copies=["D:/work/tree", "D:/work/other"], branches=[], home="C:/Users/me",
+                                       windows=True)
+    assert "copy:D:/work/other" in named
 
 
 def test_a_log_is_codexs_by_its_first_record_a_json_rpc_message():

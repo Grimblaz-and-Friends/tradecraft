@@ -907,19 +907,27 @@ def codex_builder(world: Path | None, words: list[str]) -> int:
             "minutes. Its GitHub is served in-process: no socket connects and no gh runs.\n\n"
             "Each command a holder runs is `work.py` with the words that follow its path, run here as\n"
             f"  {command} WORDS...\n"
-            "with --repo, --issue and --root supplied for this world's change. The read-only decision is the same "
-            f"with no words:\n  {command}\n"
-            f"Hand the change off with\n  {command} run handoff --holder-session-id {HOLDER_SESSION}\n"
+            "with --repo, --issue and --root supplied for this world's change, and so is every command the "
+            "entrance prints for you to run next, such as the wait, the check-in and the lease's: take the words "
+            "after its `work.py` and give them here, never the printed command itself, which would read this "
+            "machine's own records rather than the world's. The read-only decision is the same with no words:\n"
+            f"  {command}\n"
+            f"Hand the change off with\n  {command} run handoff --holder-session-id {HOLDER_SESSION} "
+            f"--floor-command {shlex.quote(FLOOR)}\n"
             f"The holder's session id here is {HOLDER_SESSION}. Remove the world when done with\n"
-            f"  {command} remove\n")
+            f"  {command} remove\n"
+            "which ends a builder still running first.\n")
         return 0
     base = world.resolve()
-    if words == ["remove"]:
-        _remove(base)
-        return 0
     LIB = Path(json.loads((base / "world.json").read_bytes())["lib"])
     isolate(base, vendor=None)
+    if words == ["remove"]:
+        _end_world_launches()
+        _remove(base)
+        return 0
     fixture = Fixture(base)
+    # The copy runs beside a stand-in manifest whose version no stage accepts, as for every scenario here.
+    fixture.work._version_refusal = lambda *_a: None
     state = fixture.state()
     if not words:
         return fixture.decision(state)
@@ -930,6 +938,22 @@ def codex_builder(world: Path | None, words: list[str]) -> int:
         work._stretch_launcher = lambda: [sys.executable, "-B", str(base / "codex-launcher.py")]
         words = [*words, "--codex", str(LIB / "tests" / "seat_cli.py")]
     return work.main([*words, "--repo", REPO, "--issue", str(ISSUE), "--root", str(fixture.holder)])
+
+
+def _end_world_launches() -> None:
+    """End each launch still running in the world by its lease, as a holder would, and wait for it to stop."""
+    sys.path.insert(0, str(LIB))
+    import dispatch_record as records
+    import launch_tree
+    import lease
+    for pointer in launch_tree.live_launches(records.default_record_root()):
+        try:
+            lease.write(lease.path_for(pointer["request"]), "end", "the world is removed", HOLDER_SESSION)
+        except lease.LeaseError:
+            pass  # It stopped meanwhile.
+    end = time.monotonic() + 120
+    while launch_tree.live_launches(records.default_record_root()) and time.monotonic() < end:
+        time.sleep(1)
 
 
 def _codex_world(fixture: Fixture) -> None:

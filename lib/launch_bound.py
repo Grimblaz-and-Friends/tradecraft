@@ -1268,6 +1268,9 @@ def named_targets(calls: list[dict], *, root: Path, copies: list[str], branches:
     limit = math.inf if end is None else end
     for call in calls:
         agent_bases = bases.setdefault(call["agent"], {root_text})
+        if isinstance(call.get("cwd"), str) and call["cwd"]:
+            # A Codex step names the folder it ran in, which a relative path in it is read from.
+            agent_bases.add(_normal_path(_normal_text(call["cwd"], home_text, windows)))
         for raw in call["strings"]:
             whole = _whole_arguments(raw)
             if branch_pattern is not None:
