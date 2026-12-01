@@ -133,7 +133,7 @@ jobs:
           INSTRUMENT
             git fetch --no-tags --depth 1 origin 9b7455a87eee756e55ae6e61d6313a14e983c842
             mkdir "$RUNNER_TEMP/base"
-            git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/base"
+            git archive FETCH_HEAD | (cd "$RUNNER_TEMP/base" && tar -x)
             here="$(pwd)"
             (cd "$RUNNER_TEMP/base" && PYTHONPATH="$RUNNER_TEMP/inst" TREE_STARTS_OUT="$RUNNER_TEMP/before.jsonl" python -m pytest -p no:cacheprovider -n 0 -p tree_starts lib/tests/test_merge_obligation.py -q --durations=0 | tail -12) || true
             PYTHONPATH="$RUNNER_TEMP/inst" TREE_STARTS_OUT="$RUNNER_TEMP/after.jsonl" python -m pytest -p no:cacheprovider -n 0 -p tree_starts lib/tests/test_merge_obligation.py -q --durations=0 | tail -12 || true
