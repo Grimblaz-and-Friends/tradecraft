@@ -23,6 +23,124 @@ jobs:
           python-version-file: ".python-version"
       - name: Packaging lint
         run: python tools/lint.py
+      - name: Temporary for 1021 - starts and times of the merge-obligation tests
+        shell: bash
+        run: |
+          python -m pip install -r requirements-dev.txt
+          mkdir -p "$RUNNER_TEMP/rec" "$RUNNER_TEMP/inst"
+          TRADECRAFT_RECORD_STARTS="$RUNNER_TEMP/rec" python -m pytest -p no:cacheprovider -p tools.starts.checker lib/tests/test_merge_obligation.py tools/tests/test_decision_union.py -q -n 0
+          cat "$RUNNER_TEMP"/rec/* | python -c "import sys, json; [print('RECORDED', r.get('kind'), r['id'], r['starts']) for r in map(json.loads, sys.stdin) if r['starts']]"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cat > "$RUNNER_TEMP/inst/tree_starts.py" <<'INSTRUMENT'
+          """Count every process in each test's process tree, as the profile on this issue did. Windows only, serial runs only.
+
+          A Windows job object holds the pytest process and every process descended from it, and its accounting gives the number
+          of processes ever assigned to it. The difference across one test, from the start of its setup to the end of its
+          teardown, is that test's count. The pytest process itself joins the job before the first test, so it is never counted.
+          A process that asks to break away from its parent's job is not counted; the same holds before and after a change.
+
+          Use: put this file's folder on PYTHONPATH, name an output file in TREE_STARTS_OUT, and run
+              python -B -m pytest -n 0 -p tree_starts PATHS...
+          The output file gets one JSON line per test: id, starts, seconds, outcome. The run's last line prints the totals.
+          This is a throwaway measuring instrument: it is not part of the repository and its raw output is not committed.
+          """
+          import ctypes
+          import ctypes.wintypes as wt
+          import json
+          import os
+          import time
+
+          import pytest
+
+          k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+          k32.CreateJobObjectW.restype = wt.HANDLE
+          k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wt.LPCWSTR]
+          k32.GetCurrentProcess.restype = wt.HANDLE
+          k32.AssignProcessToJobObject.argtypes = [wt.HANDLE, wt.HANDLE]
+          k32.QueryInformationJobObject.argtypes = [wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p]
+          k32.SetInformationJobObject.argtypes = [wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD]
+
+
+          class Accounting(ctypes.Structure):
+              _fields_ = [("user", ctypes.c_longlong), ("kernel", ctypes.c_longlong),
+                          ("period_user", ctypes.c_longlong), ("period_kernel", ctypes.c_longlong),
+                          ("faults", wt.DWORD), ("total", wt.DWORD), ("active", wt.DWORD), ("terminated", wt.DWORD)]
+
+
+          class Io(ctypes.Structure):
+              _fields_ = [(name, ctypes.c_ulonglong) for name in ("read_ops", "write_ops", "other_ops",
+                                                                  "read_bytes", "write_bytes", "other_bytes")]
+
+
+          class Limit(ctypes.Structure):
+              _fields_ = [("per_process", ctypes.c_longlong), ("per_job", ctypes.c_longlong), ("flags", wt.DWORD),
+                          ("min_ws", ctypes.c_size_t), ("max_ws", ctypes.c_size_t), ("active_limit", wt.DWORD),
+                          ("affinity", ctypes.c_size_t), ("priority", wt.DWORD), ("scheduling", wt.DWORD)]
+
+
+          class Extended(ctypes.Structure):
+              _fields_ = [("basic", Limit), ("io", Io), ("process_memory", ctypes.c_size_t),
+                          ("job_memory", ctypes.c_size_t), ("peak_process", ctypes.c_size_t), ("peak_job", ctypes.c_size_t)]
+
+
+          JOB = None
+          OUTCOME = {}
+          TOTAL = {"tests": 0, "starts": 0, "seconds": 0.0}
+
+
+          def processes_so_far():
+              info = Accounting()
+              if not k32.QueryInformationJobObject(JOB, 1, ctypes.byref(info), ctypes.sizeof(info), None):
+                  raise ctypes.WinError(ctypes.get_last_error())
+              return info.total
+
+
+          def pytest_configure(config):
+              global JOB
+              if hasattr(config, "workerinput") or getattr(config.option, "numprocesses", None):
+                  raise pytest.UsageError("tree_starts needs a serial run: pass -n 0")
+              JOB = k32.CreateJobObjectW(None, None)
+              limits = Extended()
+              limits.basic.flags = 0x800  # a launcher that asks to break away still works, as in the profile's run
+              k32.SetInformationJobObject(JOB, 9, ctypes.byref(limits), ctypes.sizeof(limits))
+              if not k32.AssignProcessToJobObject(JOB, k32.GetCurrentProcess()):
+                  raise ctypes.WinError(ctypes.get_last_error())
+
+
+          def pytest_runtest_logreport(report):
+              if report.failed:
+                  OUTCOME[report.nodeid] = "failed"
+              elif report.skipped:
+                  OUTCOME.setdefault(report.nodeid, "skipped")
+
+
+          @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+          def pytest_runtest_protocol(item, nextitem):
+              before, began = processes_so_far(), time.perf_counter()
+              yield
+              record = {"id": item.nodeid, "starts": processes_so_far() - before,
+                        "seconds": round(time.perf_counter() - began, 3), "outcome": OUTCOME.get(item.nodeid, "passed")}
+              TOTAL["tests"] += 1
+              TOTAL["starts"] += record["starts"]
+              TOTAL["seconds"] += record["seconds"]
+              with open(os.environ["TREE_STARTS_OUT"], "a", encoding="utf-8") as out:
+                  out.write(json.dumps(record) + "\n")
+
+
+          def pytest_terminal_summary(terminalreporter):
+              terminalreporter.write_line(
+                  f"tree starts: {TOTAL['tests']} tests, {TOTAL['starts']} processes, {TOTAL['seconds']:.1f} s summed")
+          INSTRUMENT
+            git fetch --no-tags --depth 1 origin 9b7455a87eee756e55ae6e61d6313a14e983c842
+            mkdir "$RUNNER_TEMP/base"
+            git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/base"
+            here="$(pwd)"
+            (cd "$RUNNER_TEMP/base" && PYTHONPATH="$RUNNER_TEMP/inst" TREE_STARTS_OUT="$RUNNER_TEMP/before.jsonl" python -m pytest -p no:cacheprovider -n 0 -p tree_starts lib/tests/test_merge_obligation.py -q --durations=0 | tail -12) || true
+            PYTHONPATH="$RUNNER_TEMP/inst" TREE_STARTS_OUT="$RUNNER_TEMP/after.jsonl" python -m pytest -p no:cacheprovider -n 0 -p tree_starts lib/tests/test_merge_obligation.py -q --durations=0 | tail -12 || true
+            for side in before after; do
+              python -c "import sys, json; rows = [json.loads(line) for line in open(sys.argv[1])]; print('TREE', sys.argv[2], len(rows), 'tests', sum(r['starts'] for r in rows), 'processes', round(sum(r['seconds'] for r in rows), 1), 's summed')" "$RUNNER_TEMP/$side.jsonl" "$side" || true
+            done
+          fi
       - name: Tests
         # `-n auto` because the suite is overwhelmingly waiting on subprocesses
         # rather than computing: about nine tenths of its wall is inside
