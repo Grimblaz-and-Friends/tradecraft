@@ -10,6 +10,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -27,7 +28,7 @@ PROGRAM_STARTS = {
     "test_1011_a_live_builder_refuses_another_handoff": 16,
     "test_1011_a_spent_handoff_is_refused": 14,
     "test_1011_a_hand_started_builder_is_recorded_printed_and_ended": 41,
-    "test_1011_a_codex_machine_builder_is_started_by_hand": 39,
+    "test_1042_a_codex_machine_handoff_launches_the_builder": 72,
     "test_1011_a_claude_builder_is_launched_detached_and_the_holder_waits_for_it": 42,
     "test_1011_a_launcher_that_does_not_start_takes_the_tree_it_was_given_away": 51,
     "test_1011_a_handoff_after_the_pull_request_opened_names_it_to_the_launcher": 40,
@@ -242,7 +243,7 @@ def test_1011_a_spent_handoff_is_refused(tmp_path, monkeypatch, holder, quiet_re
 
 def test_1045_a_launched_handoff_takes_no_fixed_limit_and_refuses_one_before_anything_is_made(
         tmp_path, monkeypatch, holder, quiet_report, no_spawn):
-    claude_machine()  # A launched builder: a Codex one is started by hand and keeps its limit.
+    claude_machine()  # A launched builder of either vendor; test_codex_builder_entrance holds a Codex one to it.
     state = stored(tmp_path, *PLANNED)
     assert refused(monkeypatch, holder, state, "--timeout-seconds", "3600") == "stretch-is-leased"
     assert refused(monkeypatch, holder, state, "--timeout-seconds", "30000", "--budget-override-reason",
@@ -292,11 +293,66 @@ def test_1011_a_hand_started_builder_is_recorded_printed_and_ended(
     assert json.loads(work.decide(state, RULES).detail)["invalid"] == unlawful
 
 
-def test_1011_a_codex_machine_builder_is_started_by_hand(tmp_path, monkeypatch, holder, quiet_report, no_spawn):
-    state = stored(tmp_path, *PLANNED)
-    assert run(monkeypatch, holder, state) == 0
-    [request] = hand_requests()
-    assert request["requested"]["vendor"] == "codex" and request["handoff"]["timeout_seconds"] == 28800
+# The real launcher, started detached as the entrance starts it, with only Codex's executable the tests' stand-in;
+# it keeps the command it was given beside its output, as the stub launcher does.
+CODEX_LAUNCHER = r'''
+import json, sys
+from pathlib import Path
+sys.path.insert(0, {lib!r})
+import dispatch_implementer as implementer
+import preflight
+arguments = sys.argv[1:]
+output = Path(arguments[arguments.index("--output") + 1])
+(output.parent / "argv.json").write_text(json.dumps(arguments), encoding="utf-8")
+implementer.resolve_command = lambda *_a, **_k: [sys.executable, "-B", {stand_in!r}, "codex", {scenario!r}]
+implementer.records.runtime_version = lambda *_a: "codex stand-in"
+implementer.policy.discover = lambda *_a, **_k: []
+implementer.native_codex.read_config = lambda *_a, **_k: {{}}
+implementer.cloud_build.launch_route = lambda *_a: None
+raise SystemExit(implementer.main(arguments, started=preflight.process_started()))
+'''
+CODEX_LAUNCH_SECONDS = 120
+
+
+def test_1042_a_codex_machine_handoff_launches_the_builder(tmp_path, monkeypatch, holder, quiet_report, capsys):
+    # The one whole-run scenario of a Codex builder's launch: it alone proves the entrance's plan, the detached
+    # start and the launcher's stretch path join for Codex. Every other Codex check is proven from records.
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    stand_in = LIB / "tests" / "seat_cli.py"
+    scenario = tmp_path / "codex-scenario.json"
+    scenario.write_text(json.dumps({"codex": {"message": "The builder stopped at its first step.\n", "stdout": json.dumps(
+        {"type": "turn.completed", "usage": {"input_tokens": 20, "output_tokens": 10}})}}), encoding="utf-8")
+    launcher = tmp_path / "codex-launcher.py"
+    launcher.write_text(CODEX_LAUNCHER.format(lib=str(LIB), stand_in=str(stand_in), scenario=str(scenario)),
+                        encoding="utf-8")
+    monkeypatch.setattr(work, "_stretch_launcher", lambda: [sys.executable, "-B", str(launcher)])
+    state = stored(tmp_path, *PLANNED)  # No vendor file: the machine's builder is Codex.
+    assert run(monkeypatch, holder, state, "handoff", "--codex", str(stand_in)) == 0
+    out = capsys.readouterr().out
+    assert "to paste follows" not in out and work.launch_tree.DISPATCH_VARIABLE not in out
+    assert printed_report(out, "handed-off")["started_by"] == "launch"
+    store = work.records.default_record_root()
+    [pointer] = [json.loads(path.read_bytes()) for path in work.launch_tree.pointer_directory(store).glob("*.json")]
+    [request_path] = list(store.rglob("*.request.json"))
+    request = json.loads(request_path.read_bytes())
+    assert Path(pointer["request"]) == request_path and pointer["vendor"] == "codex"
+    assert (request["stage"], request["requested"]["vendor"]) == ("stretch", "codex")
+    assert request.get("started_by") != "hand" and hand_requests() == []
+    assert request["handoff"]["lease"] == work.lease.block() and "timeout_seconds" not in request["handoff"]
+    argv = json.loads((request_path.parent / "argv.json").read_bytes())
+    assert argv[argv.index("--vendor") + 1] == "codex" and argv[argv.index("--codex") + 1] == str(stand_in)
+    assert "--claude" not in argv and "--resume" not in argv
+    # The stand-in's turn ends; the launch is waited for, so nothing it starts outlives the test.
+    run_path = Path(pointer["run"])
+    deadline = time.monotonic() + CODEX_LAUNCH_SECONDS
+    while not (run_path.is_file() and json.loads(run_path.read_bytes()).get("completed_at")):
+        if time.monotonic() > deadline:
+            os.kill(pointer["launcher_process"]["pid"], signal.SIGTERM)
+            pytest.fail(f"the Codex launch did not complete within {CODEX_LAUNCH_SECONDS} seconds")
+        time.sleep(0.2)
+    assert json.loads(run_path.read_bytes())["actual_vendor"] == "codex"
+    # That --by-hand codex:MODEL still records a hand-started builder, prints its text and starts nothing is
+    # test_a_mechanical_change_hands_off_without_a_plan_and_with_a_reader_per_row's, at no start of its own here.
 
 
 def claude_machine():
@@ -403,9 +459,14 @@ def test_a_mechanical_change_hands_off_without_a_plan_and_with_a_reader_per_row(
         tmp_path, monkeypatch, holder, quiet_report, no_spawn, capsys):
     state = stored(tmp_path, ROWS)
     assert work.decide(state, RULES).reason == "handoff-due"
-    assert run(monkeypatch, holder, state) == 0
+    # Started by hand, so the text the builder is handed is printed here.
+    assert run(monkeypatch, holder, state, "handoff", "--by-hand", "codex:gpt-hand") == 0
     out = capsys.readouterr().out
     [request] = hand_requests()
+    # A Codex machine's handoff launches its builder; --by-hand still records one, prints its text and starts none.
+    assert (request["started_by"], request["requested"]["vendor"], request["requested"]["model"]) == (
+        "hand", "codex", "gpt-hand")
+    assert "work: handoff text for the owner to paste follows\n" in out
     assert request["handoff"]["artifact_comment"] is None
     assert "## The mechanical lane" in out and "## The settled plan" not in out and "--job-from-artifact" not in out
     rows = [line.rsplit(" --row ", 1)[1] for line in out.splitlines() if "run acceptance-criterion" in line]
@@ -449,11 +510,16 @@ def test_the_preview_is_the_text_the_handoff_then_hands_and_the_launch_plan_the_
     state = stored(tmp_path, *PLANNED)
     due = work.decide(state, RULES)
     assert due.reason == "handoff-due"
-    assert run(monkeypatch, holder, state, "handoff", "--preview") == 0
+    # The read-only entrance names the plan a preview prints before anything is handed off: on a Codex machine, a
+    # launch, which a preview test of its own would only start the same programs to show.
+    plan = work._handoff_launch_plan(state, None)
+    assert due.launch_settings == plan and (plan["started_by"], plan["vendor"]) == ("launch", "codex")
+    # Started by hand on the plan's own pair, so the text the preview showed is printed for the owner.
+    by_hand = f"{plan['vendor']}:{plan['model']}"
+    assert run(monkeypatch, holder, state, "handoff", "--preview", "--by-hand", by_hand) == 0
     report, preview = capsys.readouterr().out.split("work: handoff text preview follows\n", 1)
-    plan = printed_report(report, "preview")["launch_settings"]
-    assert plan["started_by"] == "hand"
-    assert run(monkeypatch, holder, state) == 0
+    assert printed_report(report, "preview")["launch_settings"]["started_by"] == "hand"
+    assert run(monkeypatch, holder, state, "handoff", "--by-hand", by_hand) == 0
     pasted = capsys.readouterr().out.split("work: handoff text for the owner to paste follows\n", 1)[1]
     [request] = hand_requests()
     block = request["handoff"]
@@ -462,8 +528,6 @@ def test_the_preview_is_the_text_the_handoff_then_hands_and_the_launch_plan_the_
     filled = re.sub(r"\b(BRANCH|TREE|DISPATCH)\b",
                     lambda found: block[found.group(1).lower()], preview)
     assert filled.rstrip("\n") == pasted.rstrip("\n") and block["dispatch"] in filled
-    # The read-only entrance names the same plan before anything is handed off.
-    assert due.launch_settings == plan
 
 
 @pytest.mark.parametrize("override", [None, "<!-- tradecraft:model-override:v1 implementer=claude:custom-model:high -->"])

@@ -186,6 +186,7 @@ ANSWERS = {
     "lease-lapsed": "stop",
     "lease-ended": "stop",
     "shape-stop": "stop",
+    "launcher-reached-request": "stop",
     "ready-record-not-at-head": "readiness-record",
     "builder-returned-without-pull-request": "open-pull-request",
     "base-moved-after-ready": "read-back",

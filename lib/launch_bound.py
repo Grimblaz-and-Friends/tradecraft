@@ -27,6 +27,7 @@ import sys
 import tempfile
 import time
 
+import codex_log
 from holder_tree_guard import contains, path_key
 import launch_release
 import run_lifecycle as lifecycle
@@ -228,6 +229,12 @@ def file_tools_record(prepared: dict, settings_sha256: str) -> dict[str, object]
             "guard_self_test": "passed", "settings_sha256": settings_sha256,
             "worktree_tools": list(WORKTREE_TOOLS), "agent_dirs": config.get("agent_dirs") or [],
             "builtin_safe_types": dict(BUILTIN_SAFE_TYPES)}
+
+
+def codex_file_tools_record() -> dict[str, object]:
+    """A Codex builder's `file_tools`: the guard doesn't apply, and why. Design: lib/DESIGN.md#a-codex-builder"""
+    return {"applies": False, "reason": "Codex has no file tools the practice can hook; its sandbox bounds its "
+                                        "writes, and the comparison reports a change outside its tree"}
 
 
 def memory_record() -> dict[str, str]:
@@ -1161,6 +1168,14 @@ def read_run_record(path: Path, *, end: float | None = None) -> tuple[list[dict]
         else:
             skipped = 1
         _check(limit)
+    if events and codex_log.is_codex_record(events[0]):
+        # A Codex builder's record is its app-server stream; its steps name what it ran, as a Claude run's calls
+        # do. Design: lib/DESIGN.md#a-codex-builder
+        reader = codex_log.Reader()
+        for event in events:
+            reader.feed(event)
+            _check(limit)
+        return [step.call() for step in reader.steps], skipped
     calls = []
     for event in events:
         if event.get("type") == "assistant":

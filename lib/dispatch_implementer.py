@@ -34,7 +34,7 @@ import dispatch_record as records
 import cap_declaration
 import artifact_tree
 import cloud_build
-from dispatch_lifecycle import (CLAUDE_DISALLOWED_ARGUMENT, CLAUDE_DISALLOWED_TOOLS,
+from dispatch_lifecycle import (CLAUDE_DISALLOWED_ARGUMENT, CLAUDE_DISALLOWED_TOOLS, LEASE_NOTICE,
                                 claude_launch_controls, claude_launch_env, claude_launch_notice,
                                 claude_stream_check, claude_terminal, claude_write_bound_notice,
                                 stream_check_reason, stream_check_record)
@@ -51,6 +51,7 @@ import implementer_environment as environments
 import implementer_policy as policy
 import keep_warm
 import codex_implementer as native_codex
+import codex_log
 from vendor_cli import CliError, resolve_command
 from winio import utf8_stdio
 
@@ -256,7 +257,9 @@ def build_command(args: argparse.Namespace, executable: list[str], last_message:
             command.extend(("--session-id", args.session_id))
         return command
     return native_codex.command(executable, implementer_pytest_overrides(),
-                                artifact=getattr(args, "stage", None) == "artifact")
+                                artifact=getattr(args, "stage", None) == "artifact",
+                                writable_roots=([records.default_record_root()]
+                                                if getattr(args, "stage", None) == STRETCH else None))
 
 
 def _claude_result(raw: bytes, check: dict | None = None, *, refusals_stand: bool = False
@@ -491,12 +494,10 @@ def _refuse_inside_a_stretch(args: argparse.Namespace) -> None:
 
 
 def _validate_stretch(args: argparse.Namespace) -> None:
-    """A stretch launch carries one change from handoff to ready: Claude, local, and named whole.
+    """A stretch launch carries one change from handoff to ready: Claude or Codex, local, and named whole.
 
-    Design: lib/DESIGN.md#a-builders-own-checks-and-writes
+    Design: lib/DESIGN.md#a-builders-own-checks-and-writes, lib/DESIGN.md#a-codex-builder
     """
-    if args.vendor != "claude":
-        raise ImplementerError("a Codex builder is started by hand on the builder route")
     if not args.holder_session_id:
         raise ImplementerError("a stretch launch requires --holder-session-id")
     if not args.lineage_branch:
@@ -508,6 +509,20 @@ def _validate_stretch(args: argparse.Namespace) -> None:
     # for a stretch, refused on the cloud from its first launch, is always here.
     if not args.resume and cloud_build.launch_route("build", None, args.work) is not None:
         raise ImplementerError("cloud builds keep the relay route")
+
+
+def codex_stretch_notice(allocation_seconds: float, allowance: dict) -> bytes:
+    """What a Codex builder is told beyond its handoff: its lease, its reviewer, and what checks its GitHub calls.
+
+    It says nothing of Claude's tools, which a Codex builder hasn't. Design: lib/DESIGN.md#a-codex-builder
+    """
+    seconds = f"{allocation_seconds:.3f}".rstrip("0").rstrip(".")
+    return ("Launcher notice: " + LEASE_NOTICE.format(seconds=seconds)
+            + "Where your sandbox refuses a step the handoff asks for, request approval for that same step and go "
+              "on when Codex's reviewer approves it. A step it declines is a check you cannot launch or a step you "
+              "cannot take, and the handoff's stop rule says what follows.\n"
+            + "Launcher GitHub write bound: " + github_allowance.sentence(allowance) + " "
+            + github_allowance.CODEX_UNCHECKED + "\n").encode("utf-8")
 
 
 def _require_lineage_branch(root: Path, branch: str) -> None:
@@ -656,6 +671,28 @@ def _stretch_refusals(record: dict, attempt: dict, args: argparse.Namespace) -> 
     log = getattr(args, "stretch_guard_log", None)
     if record.get("github_write_refusals_unknown") or (log is not None and not Path(log).is_file()):
         record["refusals_unknown"] = True
+
+
+def _observe_thread(growing, pointer: Path | None):
+    """The thread Codex started, given to the run record and, for a builder, to its pointer, which predates it."""
+    if pointer is None:
+        return growing.observe
+
+    def observe(session: str, source: str) -> None:
+        growing.observe(session, source)
+        try:
+            launch_tree.name_session(pointer, session)
+        except (OSError, ValueError):
+            pass  # The run record still names the session, which a resume reads.
+    return observe
+
+
+def _reviewer_decisions(events: list[dict]) -> list[dict]:
+    """Each decision Codex's reviewer made in the turn, so a release report names a decline without the log."""
+    reader = codex_log.Reader()
+    for event in events:
+        reader.feed(event)
+    return [review.record() for review in reader.reviews]
 
 
 def _spawned_nothing(attempt, deadline, args) -> None:
@@ -1060,6 +1097,8 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                 },
             )
             request["implementer_role"] = role
+            if args.stage == STRETCH:
+                request["started_by"] = "launch"
             if getattr(args, "stretch_tree_unknown", None):
                 request["stretch_tree_check"] = args.stretch_tree_unknown
             # The bound's record holds this launch's temporary paths, so it lives in the run
@@ -1125,7 +1164,7 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                         records.default_record_root(), dispatch_id=dispatch_id, work=args.work,
                         request=request_path, run=record_path,
                         session_id=args.resume or args.session_id,
-                        launcher=lifecycle.process_identity(), root=root)
+                        launcher=lifecycle.process_identity(), root=root, vendor="claude")
                 try:
                     comparison = launch_bound.Comparison(
                         root=root, env=child_env, launcher_plugin=Path(__file__).resolve().parent.parent,
@@ -1137,6 +1176,41 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                 request["write_bound"] = launch_bound.write_bound_record(
                     file_tools=launch_bound.file_tools_record(intent["write_guard"], intent["override_sha256"]),
                     memory=launch_bound.memory_record(), comparison=comparison, comparison_error=comparison_error)
+            if args.vendor == "codex" and args.stage == STRETCH and command is not None and not preparation_error:
+                # What a stretch adds is the same for either vendor; the file-tool guard is Claude's alone.
+                # Design: lib/DESIGN.md#a-codex-builder
+                notice = codex_stretch_notice(allocation, allowance)
+                effective_prompt = effective_prompt + b"\n\n" + notice
+                composition["effective_input_sha256"] = hashlib.sha256(effective_prompt).hexdigest()
+                request["launch_controls"] = {"notice": notice.decode("utf-8"),
+                                              "notice_sha256": hashlib.sha256(notice).hexdigest()}
+                github_notice = b""  # Its allowance rides inside that notice, as a Claude builder's does.
+                request["sandbox"] = native_codex.stretch_sandbox(records.default_record_root())
+                # Its commands are not a Claude session, so they carry none: the holder's would be inherited.
+                child_env = {name: value for name, value in child_env.items()
+                             if name != "CLAUDE_CODE_SESSION_ID"}
+                child_env.update({STRETCH_DISPATCH: dispatch_id, STRETCH_WORK: args.work,
+                                  launch_tree.JOB_VARIABLE: dispatch_id})
+                comparison_error = None
+                # Codex names its thread only once it starts, so a fresh launch's pointer gains it then.
+                pointer = launch_tree.write_pointer(
+                    records.default_record_root(), dispatch_id=dispatch_id, work=args.work,
+                    request=request_path, run=record_path, session_id=args.resume,
+                    launcher=lifecycle.process_identity(), root=root, vendor="codex")
+                args.stretch_pointer = pointer
+                try:
+                    comparison = launch_bound.Comparison(
+                        root=root, env=child_env, launcher_plugin=Path(__file__).resolve().parent.parent,
+                        own_output=output, own_request=request_path,
+                        holder_session_id=args.holder_session_id, dispatch_id=dispatch_id, refs=True,
+                        own_pointer=pointer, own_row_resnapshot=True)
+                except (OSError, ValueError, TypeError) as exc:
+                    comparison, comparison_error = None, f"coverage could not be planned: {exc}"
+                request["write_bound"] = launch_bound.write_bound_record(
+                    file_tools=launch_bound.codex_file_tools_record(), memory=None, comparison=comparison,
+                    comparison_error=comparison_error)
+                if github_bound is not None:
+                    github_bound["record"]["launched_checks"] = github_allowance.CODEX_LAUNCHED_CHECKS
             # Codex gets no write-bound notice, so its allowance is appended and recorded alone.
             if github_bound is not None and args.vendor == "codex" and github_notice:
                 effective_prompt = effective_prompt + b"\n\n" + github_notice
@@ -1289,7 +1363,8 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
             if args.vendor == "codex":
                 native = native_codex.NativeTurn(args=args, prompt=effective_prompt, intent=intent,
                     environment=attempt["environment"], stdout_path=stdout_path,
-                    observe=growing.observe, transcript=streams[protocol_path], cwd=root)
+                    observe=_observe_thread(growing, getattr(args, "stretch_pointer", None)),
+                    transcript=streams[protocol_path], cwd=root)
             if args.vendor == "claude":
                 projects = environments.claude_projects(child_env)
                 known = args.resume or args.session_id
@@ -1458,6 +1533,11 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                     session_source = "Codex native startup response.thread.id" if session_id else ""
                     message = (native.final_message or "").encode("utf-8")
                     complete = native.valid and native.completed
+                    if native.client_request is not None:
+                        # The holder meets it as the builder's own stop. Design: lib/DESIGN.md#a-codex-builder
+                        record["launcher_reached_request"] = native.client_request
+                    if args.stage == STRETCH:
+                        record["reviewer_decisions"] = _reviewer_decisions(native.events)
                     failure_reason = native.error or "Codex native stream returned no completed current turn"
                 retained = record.get("session_identity", {})
                 if not session_id:

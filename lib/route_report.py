@@ -547,6 +547,38 @@ def render_check_ins(found: dict) -> str:
     return "\n\n".join(lines) + "\n"
 
 
+def codex_reviewer(launches: list | None) -> dict | None:
+    """Codex's own reviewer over the change's launched Codex builder: its approvals counted, and each decline with
+    the command it declined, so the owner can name a declined step without opening a log. None where no launch was
+    a launched Codex builder's.
+
+    ``launches`` is each stretch launch as ``{dispatch, vendor, started_by, reviewer_decisions}``, the last being
+    the launcher's record of each decision as ``{status, risk, at, target, command}``; a launch whose run record
+    carries no list is named as unread. Design: lib/DESIGN.md#a-codex-builder
+    """
+    codex = [launch for launch in launches or () if isinstance(launch, dict) and launch.get("vendor") == "codex"
+             and launch.get("started_by") != "hand"]
+    if not codex:
+        return None
+    decisions = [(launch.get("dispatch"), decision) for launch in codex
+                 if isinstance(launch.get("reviewer_decisions"), list)
+                 for decision in launch["reviewer_decisions"] if isinstance(decision, dict)]
+    approvals = sum(1 for _dispatch, decision in decisions if decision.get("status") == "approved")
+    # Anything the reviewer said but approved is a step it did not let run as asked, so each is listed.
+    declines = [{"dispatch": dispatch, **{key: decision.get(key) for key in ("status", "risk", "at", "target",
+                                                                          "command")}}
+                for dispatch, decision in decisions if decision.get("status") not in ("approved", None)]
+    unread = [launch.get("dispatch") for launch in codex if not isinstance(launch.get("reviewer_decisions"), list)]
+    lines = [f"**Codex's reviewer:** approved {approvals} step(s) and declined {len(declines)}"
+             + (f"; {len(unread)} launch(es) recorded no decisions to read" if unread else "") + "."]
+    lines += [f"- {decline['at'] or 'at an unrecorded time'}: builder {str(decline['dispatch'] or 'unnamed')[:12]}'s "
+              f"reviewer answered {decline['status']}"
+              + (f" ({decline['risk']} risk)" if decline.get("risk") else "")
+              + f": {_inline(decline['command'] or decline['target'] or 'a step it named no command for')}"
+              for decline in declines]
+    return {"approvals": approvals, "declines": declines, "unread": unread, "rendered": "\n".join(lines) + "\n"}
+
+
 def row_checks(payload: dict) -> list[dict]:
     """Each computed row check's reading, from the payload's named field, in row order (``ROW_CHECKS``)."""
     readiness, lane = payload.get("readiness"), payload.get("lane")
@@ -583,10 +615,12 @@ def builder_route(*, route: dict | None = None, readiness: dict | None = None, o
                   refusals: dict | None = None, hand_record: dict | None = None,
                   check_dispatches: list | None = None, check_reports: list | None = None,
                   stretch_outcome: str | None = None, stretch_seconds: list | dict | None = None,
-                  lane: str | None = None, check_ins: dict | None = None) -> dict:
+                  lane: str | None = None, check_ins: dict | None = None,
+                  codex_reviewer: dict | None = None) -> dict:
     """The release report's ``builder_route`` payload: every input under its name, plus ``row_checks``.
 
-    ``lane`` is ``MECHANICAL_LANE`` for an owner-affirmed mechanical change, else None. A missing input reads
+    ``lane`` is ``MECHANICAL_LANE`` for an owner-affirmed mechanical change, else None. ``codex_reviewer`` is
+    ``codex_reviewer``'s reading, None where no builder was a launched Codex one. A missing input reads
     ``unknown`` with a reason in the row checks that need it; nothing raises.
     """
     payload = {"route": route, "readiness": readiness, "owed_at_ready": owed_at_ready, "send_back": send_back,
@@ -596,5 +630,5 @@ def builder_route(*, route: dict | None = None, readiness: dict | None = None, o
                "cost_split": cost_split, "route_comparison": route_comparison, "refusals": refusals,
                "hand_record": hand_record, "check_dispatches": check_dispatches, "check_reports": check_reports,
                "stretch_outcome": stretch_outcome, "stretch_seconds": stretch_seconds, "lane": lane,
-               "check_ins": check_ins}
+               "check_ins": check_ins, "codex_reviewer": codex_reviewer}
     return {**payload, "row_checks": row_checks(payload)}

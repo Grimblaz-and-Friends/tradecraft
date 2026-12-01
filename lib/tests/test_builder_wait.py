@@ -2,10 +2,12 @@
 
 Each launch here is written by the launchers' own writers, and its launcher is a live child process, so the
 wait's liveness reading is the real one; the wait's clock and sleep are a stand-in that moves time forward
-and lets the stand-in builder write between polls.
+and lets the stand-in builder write between polls. A Codex builder's launch is written through the launcher's
+own bundle and run writers with this test's process as its launcher, so those tests start no program.
 """
 from __future__ import annotations
 
+from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -17,6 +19,7 @@ import socket
 import subprocess
 import sys
 import time
+import types
 import uuid
 
 import pytest
@@ -26,6 +29,7 @@ sys.path.insert(0, str(LIB))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import builder_wait  # noqa: E402
+import codex_log  # noqa: E402
 from dispatch_lifecycle import atomic_record  # noqa: E402
 import dispatch_record as records  # noqa: E402
 import launch_tree  # noqa: E402
@@ -682,3 +686,211 @@ def test_with_no_builder_of_an_instalment_running_the_wait_names_that_instalment
     code, out = watch(clock, instalment="a")
     assert code == 0 and out.texts() == [f"no launched builder of {WORK} is running; its latest builder launch, "
                                          f"{ended.dispatch_id}, ended at {T0.isoformat()}: completed, success"]
+
+
+# --- A Codex builder's log reads as a Claude builder's does (lib/DESIGN.md#a-codex-builder) ---------------------
+
+THREAD = "019ad0b4-0000-7000-8000-000000000001"
+TURN = "019ad0b4-0000-7000-8000-000000000002"
+# Records no reader of the log needs, in the shapes the transport spike saw, and one no Codex has sent yet.
+UNKNOWN = (("item/commandExecution/outputDelta", {"itemId": "call_1", "delta": "ok\n"}),
+           ("thread/tokenUsage/updated", {"tokenUsage": {"total": {"inputTokens": 10}}}),
+           ("account/rateLimits/updated", {"rateLimits": {}}), ("item/fixtureNotYetNamed", {"item": {"id": "x"}}))
+# Records of a known kind whose parts aren't the shapes the reader reads; each is skipped.
+MALFORMED = ({"method": "item/started", "params": {"item": "not an object"}},
+             {"method": "item/completed", "params": {"item": {"id": "call_9", "type": 7}}},
+             {"method": codex_log.REVIEW_COMPLETED, "params": "not an object"}, {"method": 5}, {"id": None})
+
+
+class CodexBuilder:
+    """One launched Codex stretch written as the launcher writes it: its bundle reserved by ``reserve_bundle``, its
+    run record and its stream log by ``GrowingRun``, which names this test's own live process as the launcher."""
+
+    def __init__(self, clock: Clock, stack: ExitStack, *, launched: datetime, form: str | None = codex_log.FORM,
+                 unknown: bool = False):
+        self.clock, self.unknown = clock, unknown
+        store = records.default_record_root()
+        self.dispatch_id = uuid.uuid4().hex
+        output = store / f"handoff-{self.dispatch_id}" / "result.md"
+        output.parent.mkdir(parents=True)
+        self.request = records.sidecar(output, ".request.json")
+        self.run = records.sidecar(output, ".run.json")
+        self.log = records.sidecar(output, ".codex.stdout.log")
+        stderr = records.sidecar(output, ".codex.stderr.log")
+        streams = stack.enter_context(records.reserve_bundle([output, self.request, self.run, self.log, stderr],
+                                                             output))
+        request = records.request_record(
+            dispatch_id=self.dispatch_id, work=WORK, stage="stretch", settings_source="fixture",
+            settings_scope="implementer", vendor="codex", model="fixture", effort="fixture", continuity="fresh",
+            permission_boundary="fixture", root=None, now=launched)
+        request.update(handoff={"timeout_seconds": LIMIT}, caller_limit_seconds=LIMIT, transport=codex_log.FORM)
+        streams[self.request].write(records.json_bytes(request))
+        streams[self.request].flush()
+        streams.mark_ready()
+        attempt = {"vendor": "codex", "launched": False, "exit_code": None, "outcome": "error", "reason": "",
+                   **({"source_format": form} if form else {})}
+        self.record = {"schema_version": records.SCHEMA_VERSION, "dispatch_id": self.dispatch_id,
+                       "request": str(self.request), "actual_vendor": "codex", "attempts": [attempt],
+                       "launched_at": request["launched_at"]}
+        self.growing = records.GrowingRun(self.run, self.record, streams)
+        self.growing.begin_attempt(attempt, "codex", self.log, stderr)
+        self.pointer = launch_tree.write_pointer(
+            store, dispatch_id=self.dispatch_id, work=WORK, request=self.request, run=self.run, session_id=None,
+            launcher=self.record["launcher_process"], root=Path("implementation"), vendor="codex")
+
+    def emit(self, *values: dict, hold: int | None = None) -> bytes:
+        """Codex's stdout as the launcher receives it; HOLD keeps back the bytes after it, mid-line, to return."""
+        data = b"".join((json.dumps(value) + "\n").encode("utf-8") for value in values)
+        self.growing.output("stdout", data[:hold])
+        return data[hold:] if hold is not None else b""
+
+    def notify(self, method: str, hold: int | None = None, **params) -> bytes:
+        rest = self.emit({"method": method, "params": {"threadId": THREAD, "turnId": TURN, **params},
+                          "emittedAtMs": int(self.clock.now.timestamp() * 1000)}, hold=hold)
+        if self.unknown and hold is None:
+            later = int(self.clock.now.timestamp() * 1000) + 500
+            self.emit(*({"method": name, "params": {"threadId": THREAD, **extra}, "emittedAtMs": later}
+                        for name, extra in UNKNOWN), *MALFORMED)
+            self.growing.output("stdout", b"not a record\n")
+        return rest
+
+    def start(self, model: str | None = "gpt-6.2-sol") -> None:
+        """The answers to the launcher's initialize, thread/start and turn/start, then the turn's start."""
+        self.emit({"id": 1, "result": {"userAgent": "fixture"}},
+                  {"id": 2, "result": {"thread": {"id": THREAD, **({"model": model} if model else {})},
+                                       "instructionSources": []}},
+                  {"id": 3, "result": {"turn": {"id": TURN, "status": "inProgress"}}})
+        self.notify("turn/started", turn={"id": TURN, "status": "inProgress"})
+
+    def begin(self, number: int, command: str) -> dict:
+        item = {"id": f"call_{number}", "type": "commandExecution", "command": command, "cwd": "C:/tree",
+                "status": "inProgress"}
+        self.notify("item/started", item=item)
+        return item
+
+    def review(self, item: dict, status: str) -> None:
+        self.notify(codex_log.REVIEW_STARTED, targetItemId=item["id"])
+        self.notify(codex_log.REVIEW_COMPLETED, targetItemId=item["id"], command=item["command"],
+                    review={"status": status, "riskLevel": "medium", "rationale": "fixture"})
+        self.notify("guardianWarning", message="fixture")
+
+    def end(self, item: dict, code: int = 0) -> None:
+        self.notify("item/completed", item={**item, "status": "completed", "aggregatedOutput": "", "exitCode": code})
+
+    def reply(self, text: str) -> None:
+        self.notify("item/completed", item={"id": "msg_1", "type": "agentMessage", "text": text, "phase": "final"})
+
+
+
+def codex_steps(builder: CodexBuilder, clock: Clock) -> None:
+    """A Codex builder's turn, written as it goes: a step ended before T0, one its reviewer approves at 10 s, one it
+    declines at 20 s, a reply at 40 s, and a step begun at 50 s and still running."""
+    clock.now = T0 - timedelta(minutes=10)
+    builder.start()
+    builder.end(builder.begin(1, "git status"))
+    clock.now = T0 + timedelta(seconds=10)
+    approved = builder.begin(2, "Set-Content ../outside.txt x")
+    builder.review(approved, "approved")
+    builder.end(approved)
+    clock.now = T0 + timedelta(seconds=20)
+    declined = builder.begin(3, "gh pr merge 5\ngh pr view 5")
+    builder.review(declined, "declined")
+    builder.end(declined, 1)
+    clock.now = T0 + timedelta(seconds=40)
+    builder.reply("The merge was declined, so the change waits for its owner.")
+    clock.now = T0 + timedelta(seconds=50)
+    builder.begin(4, "python -B -m pytest lib/tests")
+
+
+def read_launch(builder) -> builder_wait.Launch:
+    """The launch read as the check-in reads it: request, run record, then its log once."""
+    launch = builder_wait.Launch(json.loads(builder.pointer.read_bytes()))
+    launch.read_request()
+    launch.read_run()
+    launch.log.read()
+    return launch
+
+
+def test_a_codex_builders_log_written_by_its_launcher_prints_each_step_once_in_order():
+    """C7: the wait over a Codex launch log reads its steps, and quiet counts from its last activity."""
+    clock = Clock(T0)
+    with ExitStack() as stack:
+        builder = CodexBuilder(clock, stack, launched=T0 - timedelta(hours=1))
+        clock.now = T0 - timedelta(minutes=10)
+        builder.start()
+        builder.end(builder.begin(1, "git status"))
+        clock.now = T0
+        items, rest = {}, {}
+
+        def approved():
+            items[2] = builder.begin(2, "Set-Content ../outside.txt x")
+            builder.review(items[2], "approved")
+        clock.at(10, approved)
+        clock.at(12, lambda: builder.end(items[2]))
+        # The launcher writes whatever chunk Codex sent, so a poll can meet half a record; it waits for the rest.
+        third = {"id": "call_3", "type": "commandExecution", "command": "gh pr merge 5\ngh pr view 5",
+                 "cwd": "C:/tree", "status": "inProgress"}
+        clock.at(20, lambda: rest.update(tail=builder.notify("item/started", hold=40, item=third)))
+        clock.at(27, lambda: builder.growing.output("stdout", rest["tail"]))
+        clock.at(28, lambda: builder.review(third, "declined"))
+        clock.at(30, lambda: builder.end(third, 1))
+        clock.at(40, lambda: builder.reply("The merge was declined."))
+        clock.at(400, builder.growing.finish)
+        code, out = watch(clock)
+    assert code == 0 and not out.texts("the builder's log isn't")
+    assert out.texts("earlier step:") == ["earlier step: Shell: git status"]
+    printed = [(at, text) for at, text in out.lines if text.startswith("step:")]
+    assert [text for _at, text in printed] == ["step: Shell: Set-Content ../outside.txt x",
+                                               "step: Shell: gh pr merge 5 ..."]
+    assert T0 + timedelta(seconds=27) <= printed[1][0] <= T0 + timedelta(seconds=27 + 60)
+    status = out.texts("builder for ")
+    assert status[0] == f"builder for {WORK}: running 1h00m of 8h00m, quiet 10m, 1 step; last: Shell: git status"
+    # Quiet from the reply at 40 s, not from the launch's start nor the log's last write.
+    assert status[1] == (f"builder for {WORK}: running 1h05m of 8h00m, quiet 4m, 3 steps; "
+                         "last: Shell: gh pr merge 5 ...")
+    assert out.texts()[-1].startswith("the builder's run ended: completed")
+
+
+def test_a_codex_builders_reading_counts_its_steps_and_quiet_and_an_unknown_record_changes_nothing():
+    """C7: the with-builder reading of a Codex launch, alike with records no reader knows and with no form named."""
+    clock = Clock(T0)
+    now = T0 + timedelta(minutes=5)
+    with ExitStack() as stack:
+        readings, reviewers = [], []
+        for kind in ({}, {"unknown": True}, {"form": None}):
+            builder = CodexBuilder(clock, stack, launched=T0 - timedelta(hours=1), **kind)
+            codex_steps(builder, clock)
+            readings.append(builder_wait.read_once(json.loads(builder.pointer.read_bytes()), now))
+            reviewers.append(builder_wait.reviewer_line(read_launch(builder)))
+    plain = readings[0]
+    assert plain["steps"] == 4 and plain["last_step"] == "Shell: python -B -m pytest lib/tests"
+    # The last step began at 50 s and hasn't ended; the builder last did anything then.
+    assert plain["last_step_running_seconds"] == 250 and plain["quiet_seconds"] == 250
+    assert plain["running_seconds"] == 65 * 60
+    assert builder_wait.status_line(WORK, plain) == (
+        f"builder for {WORK}: running 1h05m of 8h00m, quiet 4m, 4 steps; "
+        "last: Shell: python -B -m pytest lib/tests (running 4m)")
+    assert readings[1] == plain and readings[2] == plain
+    assert reviewers == ["Codex's reviewer approved 1 step and declined 1: gh pr merge 5 ..."] * 3
+
+
+def test_a_codex_reviewer_line_counts_an_earlier_attempts_decisions_and_a_claude_log_has_none():
+    clock = Clock(T0)
+    with ExitStack() as stack:
+        builder = CodexBuilder(clock, stack, launched=T0 - timedelta(hours=1))
+        codex_steps(builder, clock)
+        # A retry starts a new log, and the decisions in the attempt before it still count since the launch began.
+        first = builder.log.with_name("first.codex.stdout.log")
+        first.write_bytes((json.dumps({"method": codex_log.REVIEW_COMPLETED, "params": {
+            "targetItemId": "call_1", "command": "git push", "review": {"status": "approved"}},
+            "emittedAtMs": int(T0.timestamp() * 1000)}) + "\n").encode("utf-8"))
+        builder.record["attempts"].insert(0, {"vendor": "codex", "stdout": str(first),
+                                              "source_format": codex_log.FORM})
+        builder.growing.checkpoint()
+        assert builder_wait.reviewer_line(read_launch(builder)) == (
+            "Codex's reviewer approved 2 steps and declined 1: gh pr merge 5 ...")
+    # Claude's builder has no such reviewer, and a launch whose log isn't read yet names none either.
+    claude = Builder(clock, types.SimpleNamespace(pid=os.getpid()), launched=T0 - timedelta(hours=1))
+    claude.step("Bash", {"command": "make", "description": "Build"})
+    assert builder_wait.reviewer_line(read_launch(claude)) is None
+    assert builder_wait.reviewer_line(builder_wait.Launch(json.loads(claude.pointer.read_bytes()))) is None

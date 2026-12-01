@@ -113,6 +113,8 @@ PROGRAM_STARTS = {
     "test_1011_each_refusal_carries_the_time_its_source_logged_and_a_denial_alone_none": 2,
     "test_1011_a_call_two_sources_refused_takes_the_earlier_time_whichever_reported_first": 2,
     "test_1011_a_stretch_that_recovered_from_refusals_reaches_the_final_pass_with_them": 39,
+    "test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison": 30,
+    "test_1042_a_codex_stretch_whose_lease_ended_is_stopped_by_its_launcher": 28,
 }
 
 
@@ -2774,8 +2776,92 @@ def test_a_stretch_recipient_is_named_and_a_build_is_not(job, monkeypatch):
     assert json.loads((build.root / "seen-claude.json").read_bytes())["stretch_variables"] == {}
 
 
+CODEX_THREAD = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+
+
+def codex_stretch(job, monkeypatch, scenario_value, *, lease_seconds=None):
+    """The real stretch launcher with the tests' stand-in Codex as its builder."""
+    args, scenario = job
+    args.vendor, args.stage, args.work = "codex", "stretch", "o/r#5"
+    args.holder_session_id, args.lineage_branch = "11111111-2222-4333-8444-555555555555", "tradecraft/5-ab"
+    subprocess.run(["git", "init", "-q", "-b", args.lineage_branch, str(args.root)], check=True,
+                   capture_output=True, stdin=subprocess.DEVNULL)
+    monkeypatch.setattr(implementer.cloud_build, "launch_route", lambda *_a: None)
+    # The holder's session, inherited through the entrance, which a Codex builder's commands must not carry.
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", args.holder_session_id)
+    configure(job, {"stdout": success_events(CODEX_THREAD), "message": "Ready.", **scenario_value})
+    if lease_seconds is not None:
+        metadata = args.root.parent / "lifecycle.json"
+        metadata.write_bytes(json.dumps({"handoff": {"lease": implementer.lease.block(lease_seconds, 1.0)}}).encode())
+        args.lifecycle_input = metadata
+        args.timeout_seconds, args.lease_seconds = None, float(lease_seconds)
+    return args
+
+
+def test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison(job, monkeypatch, tmp_path):
+    other = tmp_path / "other checkout"
+    other.mkdir()
+    registry = Path.home() / ".tradecraft" / "implementation-worktrees.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_bytes(json.dumps({"schema_version": 1, "worktrees": [
+        {"active": True, "root": str(other), "repository": "o/r", "issue": 9, "branch": "tradecraft/9-cd"}]}).encode())
+    args = codex_stretch(job, monkeypatch, {"steps": [
+        {"command": "python -B write.py inside.txt", "write": str(job[0].root / "inside.txt")},
+        {"command": "Set-Content outside.txt", "review": "approved", "write": str(other / "outside.txt")},
+        {"command": "gh pr merge 5\ngh pr view 5", "review": "declined"}]})
+    assert implementer.run_implementer(args) == 0
+    request = json.loads(implementer.records.sidecar(args.output, ".request.json").read_bytes())
+    logged = record(args)
+    store = implementer.records.default_record_root()
+    assert request["started_by"] == "launch" and request["requested"]["vendor"] == "codex"
+    # C2: the one writable folder, named the same on the record, the command and the thread it started.
+    forward = str(store).replace("\\", "/")
+    assert request["sandbox"] == {"mode": "workspace-write", "writable_roots": [forward], "approver": "auto_review"}
+    argv = seen(args)["argv"]
+    roots = [argv[i + 1] for i, flag in enumerate(argv[:-1])
+             if flag == "-c" and argv[i + 1].startswith("sandbox_workspace_write.writable_roots")]
+    assert roots == ["sandbox_workspace_write.writable_roots=" + json.dumps([forward])] and "\\" not in roots[0]
+    startup = next(r for r in seen(args)["requests"] if r["method"] == "thread/start")
+    assert (startup["params"]["sandbox"], startup["params"]["approvalsReviewer"]) == ("workspace-write", "auto_review")
+    # A stretch names itself to its builder, and the holder's session doesn't reach its commands.
+    assert seen(args)["stretch_variables"] == {"TRADECRAFT_STRETCH_DISPATCH": request["dispatch_id"],
+                                               "TRADECRAFT_STRETCH_WORK": "o/r#5"}
+    pointer = json.loads((store / "stretch-launches" / f"{request['dispatch_id']}.json").read_bytes())
+    assert (pointer["vendor"], pointer["session_id"]) == ("codex", CODEX_THREAD)
+    # C10: the notice carries the lease, the reviewer and the GitHub sentence, and nothing of Claude's tools.
+    notice = request["launch_controls"]["notice"]
+    assert "request approval for that same step" in notice and "stop rule" in notice
+    assert implementer.github_allowance.CODEX_UNCHECKED in notice and "A refused command fails" not in notice
+    assert not any(word in notice for word in ("Bash timeout", "file-editing tools", "background work"))
+    # C4(b, c): the comparison ran, and found the write outside the tree and not the one inside it.
+    assert request["write_bound"]["file_tools"]["applies"] is False
+    assert request["write_bound"]["comparison"]["coverage"]
+    found = [entry["path"] for entry in logged["launch_comparison"]["findings"]]
+    assert any(path.replace("\\", "/").endswith("outside.txt") for path in found), found
+    assert not any(path.replace("\\", "/").endswith("inside.txt") for path in found), found
+    # C5: its own GitHub calls went unchecked and its launched checks carry the hook.
+    bound = logged["github_write_bound"]
+    assert bound["command_check"]["status"] == "not-run" and bound["launched_checks"].startswith("checked")
+    # C12: each reviewer decision the stream carried.
+    assert [(d["status"], d["command"]) for d in logged["reviewer_decisions"]] == [
+        ("approved", "Set-Content outside.txt"), ("declined", "gh pr merge 5")]
+
+
+def test_1042_a_codex_stretch_whose_lease_ended_is_stopped_by_its_launcher(job, monkeypatch):
+    args = codex_stretch(job, monkeypatch, {"sleep": 90}, lease_seconds=600)
+    begin = implementer.lease.Follower.begin
+
+    def ended_at_start(follower):
+        begin(follower)
+        implementer.lease.write(follower.path, "end", "work off the brief", "holder")
+    monkeypatch.setattr(implementer.lease.Follower, "begin", ended_at_start)
+    implementer.run_implementer(args)
+    logged = record(args)
+    assert (logged["outcome"], logged["interruption_cause"]) == ("interrupted", "lease-ended")
+    assert logged["lease_ended_reason"] == "work off the brief"
+
+
 @pytest.mark.parametrize("change, reason", [
-    ({"vendor": "codex"}, "started by hand"),
     ({"holder_session_id": None}, "--holder-session-id"),
     ({"lineage_branch": None}, "--lineage-branch"),
     ({"work": "issue-592"}, "owner/name#n"),
