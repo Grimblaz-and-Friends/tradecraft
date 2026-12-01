@@ -20,9 +20,16 @@ The rules themselves are the five under "Tests" in `AGENTS.md`; this cell does n
 
 ## What counts as a start
 
-From the start of a test's setup to the end of its teardown, the checker counts every program the test's own process starts (the `subprocess.Popen` and `os.system` audit events), plus every git process a launched program ran, read from git's own trace2 output: the checker points `GIT_TRACE2_EVENT` at a folder of the test's own. A git the test's process started itself counts once.
+From the start of a test's setup to the end of its teardown, the checker counts every program the test's own process starts (the `subprocess.Popen` and `os.system` audit events), plus every git process a launched program ran, read from git's own trace output in a target of the test's own. Where that is read depends on the platform:
 
-The count does not see a program other than git started by a launched program; git run under an environment that drops `GIT_*` names, as `lib/connected_review.py`'s `generated_paths` and that module's allowlisted environments do, or that carries an older test's folder; git run by the tests of a child pytest that loads the checker itself, which counts them to its own tests; or a process still starting after the test ended. Counting every process in a test's process tree takes a different instrument, and this checker does not stand in for one.
+- **On Windows**, CI's Windows job and the owner's machine included, the checker points `GIT_TRACE_PERFORMANCE` at a file of the test's own, and counts one git process for each `git command:` line, which git's performance trace writes once for each process, as it exits.
+- **On every other platform**, CI's Ubuntu job included, it points `GIT_TRACE2_EVENT` at a folder of the test's own, and counts one git process for each file there, which git's trace2 output writes once for each process, as it starts.
+
+A git the test's process started itself counts once, on either.
+
+The count does not see a program other than git started by a launched program; git run under an environment that drops `GIT_*` names, as `lib/connected_review.py`'s `generated_paths` and that module's allowlisted environments do, or that carries an older test's target; git run by the tests of a child pytest that loads the checker itself, which counts them to its own tests; or a process still starting after the test ended. Counting every process in a test's process tree takes a different instrument, and this checker does not stand in for one.
+
+On Windows it also does not see a git process that is killed before it exits, or one still running when the test's window closes, because neither has written its line. A git the test's own process started that is then killed, or is still running when the window closes, is counted by the audit hook but takes one line off the trace's count without having written one, so it can hide one git a launched program ran in the same window. CI's Ubuntu job counts all of these from trace2, and a test declares the larger of what the places show, so a test that outgrows its declaration this way still fails there.
 
 ## Running with the checker
 
@@ -38,7 +45,7 @@ Every run with the checker prints `program starts: declared total N, ceiling M` 
 
 For a test over its declaration, or a total above the ceiling, the message gives two branches. A change on the earlier-briefed list declares what its tests start and records a raise for its issue. Any other change meets rule 1: it proves the rule from values so the test starts nothing, or shows the program's answer is what is being proven, declares it and stays within the ceiling; or it carries the owner's word. For a total below the ceiling, every change records the lowering.
 
-A test the change did not touch can fail too, because some tests start a different number of programs from run to run. When the change touched neither the test nor the code it runs, the count varied: run the test again alone under the checker. If it then stays within its declaration, re-run the job, change no declaration, and say so in the pull request, naming the test and both figures. If it is over again, the declaration recorded when the checker landed was too low; correcting it is a raise like any other, and takes the owner's word.
+A test the change did not touch can fail too, because some tests start a different number of programs from run to run. When the change touched neither the test nor the code it runs, the count varied: run the test again alone under the checker. If it then stays within its declaration, re-run the job, change no declaration, and say so in the pull request, naming the test and both figures. If it is over again, its declaration is too low; correcting it is a raise like any other, and takes the owner's word.
 
 ## The ceiling's record
 

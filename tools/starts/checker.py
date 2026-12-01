@@ -10,6 +10,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -23,39 +24,97 @@ FILE_DECLARATION = "PROGRAM_STARTS"
 # Set by lib/tests/program_starts.py, which ships, so the name must match it by value.
 FIXTURE_ATTRIBUTE = "programs_it_may_start"
 RECORDING = "TRADECRAFT_RECORD_STARTS"
-TRACE = "GIT_TRACE2_EVENT"
 PROCEDURE = "docs/cells/tests/SKILL.md"
 NOT_WHOLE = "part of the suite"
 
 
+# ---------------------------------------------------------------- where nested git is read
+
+# Anchored on git's own prefix so wrapped arguments add nothing; git indents it on exit inside a timed region.
+PERFORMANCE_LINE = re.compile(r"^\d{2}:\d{2}:\d{2}\.\d+ \S+:\d+ +performance: \d+\.\d+ s: +git command: ", re.M)
+
+
+def git_processes_in(text):
+    return len(PERFORMANCE_LINE.findall(text))
+
+
+class Trace2:
+    """Git's trace2 event output pointed at a folder, where each git process writes a file of its own."""
+
+    variable = "GIT_TRACE2_EVENT"
+
+    def open(self, target):
+        os.mkdir(target)
+
+    def read(self, target):
+        try:
+            return len(os.listdir(target))
+        except OSError:
+            return 0
+
+    def remove(self, target):
+        shutil.rmtree(target, ignore_errors=True)
+
+
+class Performance:
+    """Git's performance trace pointed at one file, where each git process appends its command line at exit."""
+
+    variable = "GIT_TRACE_PERFORMANCE"
+
+    def open(self, target):
+        pass  # git creates the file at its first write; an absent file counts nothing
+
+    def read(self, target):
+        try:
+            text = Path(target).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return 0  # absent until a git writes; any other failed read must not break the test's teardown
+        return git_processes_in(text)
+
+    def remove(self, target):
+        try:
+            os.remove(target)
+        except OSError:
+            pass  # a git still running may hold it open; the session's folder goes at the end
+
+
+def source_for(platform):
+    # Trace2 slows each Windows git start; on POSIX it is cheap, and a forking git can't double it as an exit line.
+    return Performance() if platform == "win32" else Trace2()
+
+
+SOURCE = source_for(sys.platform)
+
+
 # ---------------------------------------------------------------- counting
+
+def window_count(popen, traced, direct_traced, nested):
+    # A git this process started writes a trace too; count that start once. On Windows one that leaves no line,
+    # killed or still running, hides a nested git there, which CI's Ubuntu job still counts.
+    return popen + max(0, traced - direct_traced) + nested
+
 
 class Window:
     """The starts made while one test, or one wider fixture, was the innermost thing running."""
 
-    __slots__ = ("owner", "folder", "popen", "direct_traced", "nested")
+    __slots__ = ("owner", "target", "popen", "direct_traced", "nested")
 
-    def __init__(self, owner, folder):
+    def __init__(self, owner, target):
         self.owner = owner
-        self.folder = folder
+        self.target = target
         self.popen = 0
         self.direct_traced = 0
         self.nested = 0
 
-    def count(self):
-        try:
-            traces = len(os.listdir(self.folder))
-        except OSError:
-            traces = 0
-        # A git this process started writes a trace too; count that start once.
-        return self.popen + max(0, traces - self.direct_traced) + self.nested
+    def count(self, source=SOURCE):
+        return window_count(self.popen, source.read(self.target), self.direct_traced, self.nested)
 
 
 _windows: list[Window] = []
-_folders = itertools.count()
+_targets = itertools.count()
 _trace_root: str | None = None
-# What to put back once no window is open; inside a child pytest this is its parent test's folder.
-_trace_before = os.environ.get(TRACE)
+# What to put back once no window is open; inside a child pytest this is its parent test's target.
+_trace_before = os.environ.get(SOURCE.variable)
 _hooked = False
 # Sessions alive in this process; a pytester session nests inside an outer one and shares the windows.
 _live: set[int] = set()
@@ -71,11 +130,12 @@ def _program(executable, argv):
     return name[:-4] if name.endswith(".exe") else name
 
 
-def _traced_here(env, folder):
+def _traced_here(env, target):
+    variable = SOURCE.variable
     if env is None:
-        return os.environ.get(TRACE) == folder
-    value = env.get(TRACE, env.get(TRACE.encode(), None)) if hasattr(env, "get") else None
-    return value is not None and os.fsdecode(value) == folder
+        return os.environ.get(variable) == target
+    value = env.get(variable, env.get(variable.encode(), None)) if hasattr(env, "get") else None
+    return value is not None and os.fsdecode(value) == target
 
 
 def _audit(event, args):
@@ -86,7 +146,7 @@ def _audit(event, args):
             executable, argv, _cwd, env = args
             # An odd Popen argument must never break the test's own launch; a miss only counts that git twice.
             try:
-                if _program(executable, argv) == "git" and _traced_here(env, window.folder):
+                if _program(executable, argv) == "git" and _traced_here(env, window.target):
                     window.direct_traced += 1
             except (TypeError, ValueError):
                 pass
@@ -106,11 +166,11 @@ def _install():
 
 
 def _open(owner):
-    folder = os.path.join(_trace_root, str(next(_folders)))
-    os.mkdir(folder)
-    window = Window(owner, folder)
+    target = os.path.join(_trace_root, str(next(_targets)))
+    SOURCE.open(target)
+    window = Window(owner, target)
     _windows.append(window)
-    os.environ[TRACE] = folder
+    os.environ[SOURCE.variable] = target
     return window
 
 
@@ -119,13 +179,13 @@ def _close(window):
         return 0
     _windows.remove(window)
     if _windows:
-        os.environ[TRACE] = _windows[-1].folder
+        os.environ[SOURCE.variable] = _windows[-1].target
     elif _trace_before is None:
-        os.environ.pop(TRACE, None)
+        os.environ.pop(SOURCE.variable, None)
     else:
-        os.environ[TRACE] = _trace_before
+        os.environ[SOURCE.variable] = _trace_before
     count = window.count()
-    shutil.rmtree(window.folder, ignore_errors=True)
+    SOURCE.remove(window.target)
     # A session run inside a test (pytester) starts programs on that test's behalf.
     for lower in reversed(_windows):
         if lower.owner is not window.owner:
@@ -182,7 +242,7 @@ def change_problems(name, change, earlier_briefed):
 
 
 class UnreadableRecord(Exception):
-    """The record's start file can't give a ceiling, so no run may pass on a made-up one."""
+    """The record's start file can't give a ceiling, so no judged run may pass on a made-up one."""
 
 
 def _read_start(folder):
@@ -211,7 +271,8 @@ def _read_start(folder):
             problem = "; ".join(problems)
     raise UnreadableRecord(
         f"The ceiling's record can't be read: {_shown(path)}: {problem}.\n"
-        f"No run passes without a ceiling. {PROCEDURE} says what the file holds.")
+        f"A run without a ceiling fails, unless it is recording, which fails nothing. {PROCEDURE} says"
+        " what the file holds.")
 
 
 def read_record(folder):
@@ -252,9 +313,9 @@ def per_test_message(started, declared, record, record_folder, subject="This tes
         f" the owner's word for a raise, as {PROCEDURE} says.\n"
         f"- If your change touched neither this {noun} nor the code it runs, its count varied: run it again alone"
         " under the checker. If it then stays within its declaration, re-run the job, change no declaration,"
-        f" and say so in the pull request with the {noun} and both figures. If it is over again, the"
-        " declaration recorded when the checker landed was too low; correcting it is a raise like any other"
-        f" and takes the owner's word, as {PROCEDURE} says.")
+        f" and say so in the pull request with the {noun} and both figures. If it is over again, its"
+        " declaration is too low; correcting it is a raise like any other and takes the owner's word,"
+        f" as {PROCEDURE} says.")
 
 
 def total_message(total, record, record_folder):

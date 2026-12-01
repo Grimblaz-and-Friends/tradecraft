@@ -169,6 +169,78 @@ def test_second(two_programs):
     assert total_line(result) == (3, 0, checker.NOT_WHOLE)
 
 
+# ---------------------------------------------------------------- where nested git is read, from values
+
+def performance_line(command, seconds="0.007549100", at="18:31:22.458892", indent=""):
+    """One `git command:` line in the form git writes it when a git process exits."""
+    return f"{at} trace.c:416             performance: {seconds} s: {indent}git command: {command}\n"
+
+
+REGIONS = ("18:31:22.453025 read-cache.c:2373       performance: 0.000149000 s:  read cache .git/index\n"
+           "18:31:22.456545 read-cache.c:1612       performance: 0.002268400 s:  refresh index\n"
+           "18:31:22.456545 unpack-trees.c:2014     performance: 0.000011700 s:    traverse_trees\n")
+
+
+@pytest.mark.parametrize("text, processes", [
+    (performance_line("'C:\\Program Files\\Git\\mingw64\\bin\\git.exe' status"), 1),
+    (performance_line("git --version") + performance_line("git fetch origin")
+     + performance_line("git index-pack --stdin"), 3),
+    (performance_line("git log -1 '--format=first\nsecond\nthird'"), 1),
+    (performance_line("git commit -m 'git command: one\n git command: two'"), 1),
+    # A git that exits inside one of git's own timed regions, as a checkout whose lazy fetch fails does.
+    (REGIONS + performance_line("git checkout --detach HEAD", indent="  "), 1),
+    (REGIONS + performance_line("git status"), 1),
+    (REGIONS, 0),
+    ("", 0),
+], ids=["one", "three", "arguments-span-lines", "arguments-repeat-the-words", "exited-inside-a-region",
+        "other-lines-count-nothing", "only-other-lines", "empty"])
+def test_the_performance_trace_counts_each_git_process_once(text, processes):
+    assert checker.git_processes_in(text) == processes
+
+
+@pytest.mark.parametrize("source", [checker.Trace2(), checker.Performance()], ids=["trace2", "performance"])
+def test_an_absent_trace_counts_nothing(tmp_path, source):
+    assert source.read(str(tmp_path / "never-written")) == 0
+
+
+def plant_trace(source, target, processes):
+    if isinstance(source, checker.Trace2):
+        os.mkdir(target)
+        for number in range(processes):
+            Path(target, f"git-{number}").write_text('{"event":"atexit"}\n', encoding="utf-8")
+    elif processes:
+        Path(target).write_text("".join(performance_line(f"git rev-parse {n}") for n in range(processes)),
+                                encoding="utf-8")
+
+
+@pytest.mark.parametrize("source", [checker.Trace2(), checker.Performance()], ids=["trace2", "performance"])
+@pytest.mark.parametrize("popen, traced, direct, nested, count", [
+    (0, 0, 0, 0, 0),
+    (2, 3, 0, 0, 5),
+    (2, 3, 1, 0, 4),
+    # A git the test started and killed left no trace, so it takes off the one a launched program's git left.
+    (2, 1, 2, 0, 2),
+    (1, 0, 0, 4, 5),
+], ids=["nothing", "hook-and-traces", "own-git-once", "own-git-killed", "inner-session"])
+def test_a_window_adds_the_hook_the_traces_and_an_inner_session(tmp_path, source, popen, traced, direct,
+                                                                 nested, count):
+    target = str(tmp_path / "window")
+    plant_trace(source, target, traced)
+    window = checker.Window(owner=None, target=target)
+    window.popen, window.direct_traced, window.nested = popen, direct, nested
+    assert window.count(source) == count
+
+
+@pytest.mark.parametrize("platform, source, variable", [
+    ("win32", checker.Performance, "GIT_TRACE_PERFORMANCE"),
+    ("linux", checker.Trace2, "GIT_TRACE2_EVENT"),
+    ("darwin", checker.Trace2, "GIT_TRACE2_EVENT"),
+])
+def test_windows_reads_the_performance_trace_and_every_other_platform_trace2(platform, source, variable):
+    chosen = checker.source_for(platform)
+    assert type(chosen) is source and chosen.variable == variable
+
+
 # ---------------------------------------------------------------- the whole run
 
 def plant_suite(root):
@@ -258,7 +330,8 @@ def test_an_unreadable_start_file_names_its_problem(tmp_path, monkeypatch, text,
         checker.read_record(tmp_path)
     message = str(raised.value)
     assert message.startswith("The ceiling's record can't be read: start.json: " + problem)
-    assert message.endswith("No run passes without a ceiling. docs/cells/tests/SKILL.md says what the file holds.")
+    assert message.endswith("A run without a ceiling fails, unless it is recording, which fails nothing."
+                            " docs/cells/tests/SKILL.md says what the file holds.")
 
 
 # ---------------------------------------------------------------- messages, as text
@@ -282,9 +355,9 @@ def test_the_per_test_message_gives_its_three_branches():
         " the owner's word for a raise, as docs/cells/tests/SKILL.md says.\n"
         "- If your change touched neither this test nor the code it runs, its count varied: run it again alone"
         " under the checker. If it then stays within its declaration, re-run the job, change no declaration,"
-        " and say so in the pull request with the test and both figures. If it is over again, the declaration"
-        " recorded when the checker landed was too low; correcting it is a raise like any other and takes the"
-        " owner's word, as docs/cells/tests/SKILL.md says.")
+        " and say so in the pull request with the test and both figures. If it is over again, its declaration"
+        " is too low; correcting it is a raise like any other and takes the owner's word, as"
+        " docs/cells/tests/SKILL.md says.")
 
 
 def test_the_whole_run_message_above_the_ceiling_gives_both_branches_and_the_difference():
