@@ -673,8 +673,11 @@ def _stretch_refusals(record: dict, attempt: dict, args: argparse.Namespace) -> 
         record["refusals_unknown"] = True
 
 
-def _observe_thread(growing, pointer: Path | None):
-    """The thread Codex started, given to the run record and, for a builder, to its pointer, which predates it."""
+def _observe_thread(growing, pointer: Path | None, comparison=None):
+    """The thread Codex started, given to the run record and, for a builder, to its pointer, which predates it.
+
+    The comparison takes the pointer's state again after that write, which is the launcher's own.
+    """
     if pointer is None:
         return growing.observe
 
@@ -682,7 +685,9 @@ def _observe_thread(growing, pointer: Path | None):
         growing.observe(session, source)
         try:
             launch_tree.name_session(pointer, session)
-        except (OSError, ValueError):
+            if comparison is not None:
+                comparison.own_pointer_rewritten()
+        except (OSError, ValueError, RuntimeError):
             pass  # The run record still names the session, which a resume reads.
     return observe
 
@@ -1363,7 +1368,8 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
             if args.vendor == "codex":
                 native = native_codex.NativeTurn(args=args, prompt=effective_prompt, intent=intent,
                     environment=attempt["environment"], stdout_path=stdout_path,
-                    observe=_observe_thread(growing, getattr(args, "stretch_pointer", None)),
+                    observe=_observe_thread(growing, getattr(args, "stretch_pointer", None),
+                                            comparison if "write_bound" in request else None),
                     transcript=streams[protocol_path], cwd=root)
             if args.vendor == "claude":
                 projects = environments.claude_projects(child_env)

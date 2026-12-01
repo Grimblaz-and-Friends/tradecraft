@@ -2839,6 +2839,8 @@ def test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison(job
     found = [entry["path"] for entry in logged["launch_comparison"]["findings"]]
     assert any(path.replace("\\", "/").endswith("outside.txt") for path in found), found
     assert not any(path.replace("\\", "/").endswith("inside.txt") for path in found), found
+    # The pointer gains the thread's id after the first snapshot, and that write is the launcher's own.
+    assert not any(entry["item"] == "own-pointer" for entry in logged["launch_comparison"]["findings"])
     # C5: its own GitHub calls went unchecked and its launched checks carry the hook.
     bound = logged["github_write_bound"]
     assert bound["command_check"]["status"] == "not-run" and bound["launched_checks"].startswith("checked")

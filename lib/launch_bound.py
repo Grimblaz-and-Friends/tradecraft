@@ -1388,6 +1388,16 @@ class Comparison:
         self.before_at = now()
         self.before = snapshot(self.plan, seconds=seconds, own_output=self.own_output)
 
+    def own_pointer_rewritten(self) -> None:
+        """Take the own pointer's before-state again after the launcher itself rewrote it, so that write is no finding.
+
+        A Codex launch's pointer gains its thread's id only once the thread starts, after the first snapshot.
+        Design: lib/DESIGN.md#a-codex-builder
+        """
+        if self.before is not None:
+            planned = [item for item in self.plan if item["item"] == "own-pointer"]
+            self.before.update(snapshot(planned, seconds=COMPARING_SECONDS, own_output=self.own_output))
+
     def finish(self, seconds: float, *, record: Path | None = None) -> dict[str, object]:
         """The after-snapshot and comparison; a refs plan is never compared without its record.
 
