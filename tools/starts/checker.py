@@ -30,8 +30,9 @@ NOT_WHOLE = "part of the suite"
 
 # ---------------------------------------------------------------- where nested git is read
 
-# The line git's performance trace writes once for each git process, as it exits; its arguments may span lines.
-PERFORMANCE_LINE = re.compile(r"^\d{2}:\d{2}:\d{2}\.\d+ \S+:\d+ +performance: \d+\.\d+ s: git command: ", re.M)
+# The line git's performance trace writes once for each git process, as it exits; its arguments may span lines,
+# and it is indented when the process exits inside one of git's own timed regions.
+PERFORMANCE_LINE = re.compile(r"^\d{2}:\d{2}:\d{2}\.\d+ \S+:\d+ +performance: \d+\.\d+ s: +git command: ", re.M)
 
 
 def git_processes_in(text):

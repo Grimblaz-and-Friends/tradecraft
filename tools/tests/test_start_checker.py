@@ -171,9 +171,9 @@ def test_second(two_programs):
 
 # ---------------------------------------------------------------- where nested git is read, from values
 
-def performance_line(command, seconds="0.007549100", at="18:31:22.458892"):
+def performance_line(command, seconds="0.007549100", at="18:31:22.458892", indent=""):
     """One `git command:` line as git 2.50 writes it when a git process exits."""
-    return f"{at} trace.c:416             performance: {seconds} s: git command: {command}\n"
+    return f"{at} trace.c:416             performance: {seconds} s: {indent}git command: {command}\n"
 
 
 REGIONS = ("18:31:22.453025 read-cache.c:2373       performance: 0.000149000 s:  read cache .git/index\n"
@@ -187,11 +187,13 @@ REGIONS = ("18:31:22.453025 read-cache.c:2373       performance: 0.000149000 s: 
      + performance_line("git index-pack --stdin"), 3),
     (performance_line("git log -1 '--format=first\nsecond\nthird'"), 1),
     (performance_line("git commit -m 'git command: one\n git command: two'"), 1),
+    # A git that exits inside one of git's own timed regions, as a checkout whose lazy fetch fails does.
+    (REGIONS + performance_line("git checkout --detach HEAD", indent="  "), 1),
     (REGIONS + performance_line("git status"), 1),
     (REGIONS, 0),
     ("", 0),
-], ids=["one", "three", "arguments-span-lines", "arguments-repeat-the-words", "other-lines-count-nothing",
-        "only-other-lines", "empty"])
+], ids=["one", "three", "arguments-span-lines", "arguments-repeat-the-words", "exited-inside-a-region",
+        "other-lines-count-nothing", "only-other-lines", "empty"])
 def test_the_performance_trace_counts_each_git_process_once(text, processes):
     assert checker.git_processes_in(text) == processes
 
