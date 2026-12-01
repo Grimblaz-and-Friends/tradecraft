@@ -345,7 +345,13 @@ def test_1042_a_codex_machine_handoff_launches_the_builder(tmp_path, monkeypatch
     # The stand-in's turn ends; the launch is waited for, so nothing it starts outlives the test.
     run_path = Path(pointer["run"])
     deadline = time.monotonic() + CODEX_LAUNCH_SECONDS
-    while not (run_path.is_file() and json.loads(run_path.read_bytes()).get("completed_at")):
+    def completed():
+        # The launcher rewrites its run record as it goes, so a read can meet it half-replaced and is tried again.
+        try:
+            return json.loads(run_path.read_bytes()).get("completed_at")
+        except (OSError, ValueError):
+            return None
+    while not completed():
         if time.monotonic() > deadline:
             os.kill(pointer["launcher_process"]["pid"], signal.SIGTERM)
             pytest.fail(f"the Codex launch did not complete within {CODEX_LAUNCH_SECONDS} seconds")
