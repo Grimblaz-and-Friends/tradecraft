@@ -657,6 +657,12 @@ RUNNING_CASES = {
 }
 
 
+# What each case's builder has pushed and posted since its launch began, which a restart's judgment reads.
+PROGRESS = {"inside-a-long-check": {"commits": 4, "checks": 2},
+            "past-the-lease-in-a-command": {"commits": 3, "checks": 1},
+            "last-step-returned": {"commits": 2, "checks": 0}}
+
+
 def running_readings() -> dict[str, str]:
     """Each case's check-in reading, composed by `check_in` from a builder log read by the wait's own reader."""
     sys.path.insert(0, str(LIB))
@@ -683,9 +689,13 @@ def running_readings() -> dict[str, str]:
             launch.log.read()
             now = began + timedelta(seconds=seconds)
             step = builder_wait.running(launch, now)
-            builder = {**base, "running_seconds": int((now - start).total_seconds()),
-                       "awake_seconds_run": int((now - start).total_seconds()),
+            ran = int((now - start).total_seconds())
+            # Renewed at every check-in so far, so the awake time left counts from the latest one.
+            renewals = ran // int(lease.CHECK_IN_SECONDS)
+            builder = {**base, "running_seconds": ran, "awake_seconds_run": ran, "renewals": renewals,
+                       "awake_seconds_left": lease.LEASE_SECONDS - (ran - renewals * lease.CHECK_IN_SECONDS),
                        "quiet_seconds": seconds - (40 if returned else 0),
+                       "progress": {"since": start.isoformat(), **PROGRESS[name]},
                        "last_steps": [*base["last_steps"][1:], launch.log.steps[-1].text()], "running": step}
             named = check_in.names([], "passing", "passing", step, lease.LEASE_SECONDS)
             texts[name] = f"({about})\n" + check_in.compose(builder, [], "passing", named)

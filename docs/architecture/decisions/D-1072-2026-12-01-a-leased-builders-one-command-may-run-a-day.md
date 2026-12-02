@@ -26,10 +26,14 @@ The launcher set a builder's one-command limit from the time it gave the launch.
   - The deciding is a function of plain values, and the code that reads the launch's request record is apart from it.
   - It compares against the ceiling the launcher recorded, not the environment and not the builder's command timeout. A hand-started builder's record names no ceiling and is not compared.
   - A record that cannot be read refuses nothing, because the guard saves a wasted run and builder mode has already proved the builder's identity.
+  - A later cold-reader launch takes the stage's whole limit from its own start, so the window bounds only the first. Such a launch is refused the same way when the run's time so far plus its own latest return would pass the ceiling (CodeRabbit on #1072).
+  - The refusal says that a check which fits only below its plan's figure is a `cannot-launch` stop, not a shorter check, because a shorter limit runs a different check from the one the plan settled (the use session on #1072, F1).
 - **C5. A check-in names the builder's running step and the time it was given** (row 3, L-C).
   - A builder waiting hours on one check pushes nothing and posts nothing. Once a command may run a day, a quiet builder renewed at every check-in could be a stuck command.
   - A check is recognised from its command, `work.py run STAGE`, and its limit and cap are read from that command's own flags. So the check-in makes no new read of a stage's records.
-  - Only the builder's own step counts, not a helper's.
+  - Only the builder's own step counts, not a helper's, except that a check a helper runs inside that step is the check the builder waits on (the connected reviewer on #1072).
+  - A stopped launch's step is not running, so a crashed builder's reading names no stuck step that would send its restart to the owner.
+  - Each running time is judged less the standby since the builder started: its wall time less the run record's awake time. The lease counts only awake time, and a sleep would otherwise make a working step stuck (Greptile and the connected reviewer on #1072). That figure can only understate a step's awake time, so the rule errs toward renewing a step that the lease and its own timeout still bound.
 - **C6. A stuck step is held and asked about, as a loop is** (row 3).
   - A stuck step is a check past its latest return, which the entrance would have stopped, or any other step past the lease, which nothing else should need.
   - A check inside its latest return is never named, however long it has run.

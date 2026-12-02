@@ -181,19 +181,23 @@ def stuck(running: dict | None, lease_seconds) -> str | None:
 
     A check stops at its own limit, so one still running past its latest return is stuck however its command was
     bounded; any other step needs no longer than the lease, so one past it is stuck though its command's timeout
-    may run to a day. A check inside its latest return is never named, however long it has run.
-    Design: lib/DESIGN.md#the-builder-route
+    may run to a day. A check inside its latest return is never named, however long it has run, a check a helper
+    runs inside the builder's step included. Each is judged by its time less any standby, so a sleep never makes a
+    working step stuck. Design: lib/DESIGN.md#the-builder-route
     """
     if not running:
         return None
-    check, ran = running.get("check"), running.get("running_seconds") or 0
+
+    def awake(value: dict) -> int:
+        return value.get("awake_running_seconds", value.get("running_seconds")) or 0
+    check = running.get("check")
     if check:
-        if ran > check["latest_return_seconds"]:
-            return (f"stuck-step: the check run {check['stage']} has run {_span(ran)}, past its latest return of "
-                    f"{_span(check['latest_return_seconds'])}")
+        if awake(check) > check["latest_return_seconds"]:
+            return (f"stuck-step: the check run {check['stage']} has run {_span(awake(check))} awake, past its "
+                    f"latest return of {_span(check['latest_return_seconds'])}")
         return None
-    if lease_seconds and ran > lease_seconds:
-        return (f"stuck-step: {_cut(str(running.get('step')))} has run {_span(ran)}, past the "
+    if lease_seconds and awake(running) > lease_seconds:
+        return (f"stuck-step: {_cut(str(running.get('step')))} has run {_span(awake(running))} awake, past the "
                 f"{_span(lease_seconds)} lease, and is not one of the entrance's checks")
     return None
 
@@ -218,7 +222,11 @@ def _running_line(running: dict) -> str:
     check = running.get("check")
     what = _cut(str(running.get("step")))
     if check:
-        return (f"running: {what}, the check run {check['stage']}, for {_span(running.get('running_seconds'))}; "
+        ran = _span(running.get("running_seconds"))
+        doing = (f"{what} for {ran}, its helper running the check run {check['stage']} for "
+                 f"{_span(check.get('running_seconds'))}" if check.get("helper") else
+                 f"{what}, the check run {check['stage']}, for {ran}")
+        return (f"running: {doing}; "
                 f"its own limit {_span(check['limit_seconds'])}, latest return "
                 f"{_span(check['latest_return_seconds'])}; {timeout}")
     return f"running: {what} for {_span(running.get('running_seconds'))}; {timeout}"

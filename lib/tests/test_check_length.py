@@ -127,3 +127,27 @@ def test_a_request_record_that_cant_be_read_refuses_nothing_and_says_so(tmp_path
     (tmp_path / "stretch.request.json").write_text("{not json", encoding="utf-8")
     assert entry(tmp_path, monkeypatch, "--timeout-seconds", "200000") == (0, ["use"])
     assert "one-command limit was not read" in capsys.readouterr().out
+
+
+def test_a_refusal_says_a_check_cut_below_its_plan_is_a_cannot_launch_stop(tmp_path, monkeypatch):
+    held(tmp_path, monkeypatch, leased_controls())
+    with pytest.raises(work.BuilderRefused) as caught:
+        entry(tmp_path, monkeypatch, "--timeout-seconds", "90000")
+    assert "only where the settled plan allows one" in str(caught.value)
+    assert "a `cannot-launch` stop naming this check" in str(caught.value)
+
+
+def test_a_later_cold_reader_launch_is_bounded_by_the_time_the_run_has_spent(tmp_path, monkeypatch):
+    """A later reader takes the stage's whole limit from its own start, so it is judged from the run's call."""
+    held(tmp_path, monkeypatch, leased_controls())
+    run = lifecycle.stage_deadline("cold-reader", 50000)
+    later = lifecycle.stage_deadline("cold-reader", 50000)
+    with lifecycle.deadline_scope(run):
+        assert work._later_reader_outlasts(later) is None
+        monkeypatch.setattr(work.time, "monotonic", lambda: run.started + 49000)
+        detail = work._later_reader_outlasts(later)
+    assert "a replacement reader launched now would return as late as" in detail
+    assert "one-command limit of 86400 seconds" in detail
+    work._BUILDER.set(None)
+    with lifecycle.deadline_scope(run):
+        assert work._later_reader_outlasts(later) is None

@@ -116,8 +116,11 @@ SHELL_TOOLS = ("Bash", "PowerShell")
 DEFAULT_COMMAND_SECONDS = 120.0
 # The entrance's check, recognised from the command that runs it, and the flags that set its own limit and cap.
 CHECK = re.compile(r"work\.py['\"]?\s+run\s+([a-z][a-z-]*)")
-CHECK_LIMIT = re.compile(r"--timeout-seconds[=\s]+['\"]?([0-9.]+)")
-CHECK_CAP = re.compile(r"--preflight-cap-seconds[=\s]+['\"]?([0-9.]+)")
+# A flag's whole value, as the entrance's float parser reads it, an exponent included.
+CHECK_LIMIT = re.compile(r"--timeout-seconds(?:=|\s+)['\"]?([0-9.eE+-]+)")
+CHECK_CAP = re.compile(r"--preflight-cap-seconds(?:=|\s+)['\"]?([0-9.eE+-]+)")
+# Where the check's own invocation ends: a line not continued, or a shell's next command.
+INVOCATION_END = re.compile(r"(?<![\\`])\n|&&|\|\||;|\|")
 
 
 class Step:
@@ -371,10 +374,11 @@ def reading(launch: Launch, now: datetime) -> dict[str, object]:
     }
 
 
-def _flag(pattern: re.Pattern, command: str) -> float | None:
-    found = pattern.search(command)
+def _flag(pattern: re.Pattern, invocation: str) -> float | None:
+    """The flag's last value in the invocation, as the entrance's argument parser keeps the last."""
+    found = pattern.findall(invocation)
     try:
-        return _number(float(found.group(1))) if found else None
+        return _number(float(found[-1])) if found else None
     except ValueError:
         return None
 
@@ -388,24 +392,51 @@ def check_of(command: str | None) -> dict | None:
     found = CHECK.search(command or "")
     if found is None:
         return None
-    limit = _flag(CHECK_LIMIT, command) or lifecycle.DEFAULT_STAGE_TIMEOUT_SECONDS
-    cap = _flag(CHECK_CAP, command) or lifecycle.PREFLIGHT_CAP_SECONDS
+    # Flags are read from the check's own invocation, so another command on its line can't set them.
+    rest = command[found.end():]
+    end = INVOCATION_END.search(rest)
+    invocation = rest[:end.start()] if end else rest
+    limit = _flag(CHECK_LIMIT, invocation) or lifecycle.DEFAULT_STAGE_TIMEOUT_SECONDS
+    cap = _flag(CHECK_CAP, invocation) or lifecycle.PREFLIGHT_CAP_SECONDS
     return {"stage": found.group(1), "limit_seconds": limit,
             "latest_return_seconds": cap + limit + lifecycle.cleanup_reserve(limit)}
 
 
+def _unfinished(log: Log, step: Step) -> bool:
+    return step.identity is not None and step.identity not in log.finished and step.at is not None
+
+
 def running(launch: Launch, now: datetime) -> dict | None:
     """The builder's own last step while it has not returned: what it is, how long it has run and the time it was
-    given; None once it has returned, before any step, or after the launch completed. A helper's step is the
-    helper's, so the builder's own last step is read past it."""
+    given; None once it has returned, before any step, or once the launch completed or its launcher stopped, since
+    a stopped builder's step isn't running. A helper's step is the helper's, so the builder's own last step is read
+    past it, but a check a helper runs inside that step is the check it waits on.
+
+    Each running time is also given less the standby since the builder started, the wall time its lease's awake
+    clock didn't count, so a step a sleep interrupted is never judged by time it didn't run; a launch whose record
+    names no awake time is judged by the wall. Design: lib/DESIGN.md#the-builder-route
+    """
     log = launch.log
     last = next((step for step in reversed(log.steps) if not step.helper), None) if log else None
-    if (last is None or last.identity is None or last.identity in log.finished or last.at is None
-            or launch.completed):
+    if last is None or not _unfinished(log, last) or launch.completed or launch.stopped():
         return None
+    held = launch.run.get("lease") if isinstance(launch.run.get("lease"), dict) else {}
+    awake, started = _number(held.get("awake_seconds_run")), launch.builder_started
+    standby = max(0.0, (now - started).total_seconds() - awake) if awake is not None and started else 0.0
+
+    def ran(step: Step) -> dict:
+        wall = max(0, int((now - step.at).total_seconds()))
+        return {"running_seconds": wall, "awake_running_seconds": max(0, int(wall - standby))}
     given = last.timeout / 1000 if last.timeout is not None else None
-    value = {"step": last.text(), "running_seconds": max(0, int((now - last.at).total_seconds())),
-             "timeout_seconds": given, "check": check_of(last.command)}
+    value = {"step": last.text(), **ran(last), "timeout_seconds": given, "check": None}
+    check = check_of(last.command)
+    if check is not None:
+        value["check"] = {**check, **ran(last)}
+    else:
+        helped = next((step for step in reversed(log.steps) if step.helper and step.at is not None
+                       and step.at >= last.at and _unfinished(log, step) and check_of(step.command)), None)
+        if helped is not None:
+            value["check"] = {**check_of(helped.command), **ran(helped), "helper": True}
     if last.tool in SHELL_TOOLS and given is None:
         value["timeout_seconds"], value["timeout_default"] = DEFAULT_COMMAND_SECONDS, True
     return value

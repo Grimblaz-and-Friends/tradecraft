@@ -16,6 +16,7 @@ LIB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LIB))
 
 import builder_wait  # noqa: E402
+import run_lifecycle  # noqa: E402
 import check_in  # noqa: E402
 import lease  # noqa: E402
 
@@ -29,7 +30,7 @@ def stamp(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-def launch(tmp_path: Path, *steps, returned=(), completed=False) -> builder_wait.Launch:
+def launch(tmp_path: Path, *steps, returned=(), completed=False, run=None, launcher=None) -> builder_wait.Launch:
     """A leased launch whose log holds STEPS, each (identity, tool, input, helper), RETURNED naming those that
     returned."""
     lines = []
@@ -42,9 +43,10 @@ def launch(tmp_path: Path, *steps, returned=(), completed=False) -> builder_wait
                 {"type": "tool_result", "tool_use_id": identity, "content": "ok"}]}})
     log = tmp_path / "builder.jsonl"
     log.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
-    value = builder_wait.Launch({"request": str(tmp_path / "r.json"), "run": str(tmp_path / "run.json")})
+    value = builder_wait.Launch({"request": str(tmp_path / "r.json"), "run": str(tmp_path / "run.json"),
+                                 **({"launcher_process": launcher} if launcher else {})})
     value.request = {"launched_at": stamp(T0), "handoff": {"lease": lease.block(LEASE)}}
-    value.run = {"completed_at": stamp(T0)} if completed else {}
+    value.run = {"completed_at": stamp(T0)} if completed else dict(run or {})
     value.log = builder_wait.Log(log, builder_wait.CLAUDE_FORM)
     value.log.read()
     return value
@@ -66,6 +68,16 @@ def test_a_step_keeps_its_commands_whole_text_and_timeout_and_its_line_is_unchan
      {"stage": "cold-reader", "limit_seconds": 3600.0, "latest_return_seconds": 900 + 3600 + 60}),
     ("python work.py run acceptance-criterion --timeout-seconds=500 --preflight-cap-seconds 1800 --x y",
      {"stage": "acceptance-criterion", "limit_seconds": 500.0, "latest_return_seconds": 1800 + 500 + 50}),
+    # The entrance's parser reads an exponent, and keeps a flag's last value.
+    ("python work.py run use --timeout-seconds 2.88e4", {"stage": "use", "limit_seconds": 28800.0,
+                                                         "latest_return_seconds": 900 + 28800 + 60}),
+    ("python work.py run use --timeout-seconds 3600 --timeout-seconds 500",
+     {"stage": "use", "limit_seconds": 500.0, "latest_return_seconds": 900 + 500 + 50}),
+    # Another command's flags, before or after the check's own invocation, set nothing.
+    ("echo --timeout-seconds 1\npython work.py run use --timeout-seconds 28800 && sleep --timeout-seconds 5",
+     {"stage": "use", "limit_seconds": 28800.0, "latest_return_seconds": 900 + 28800 + 60}),
+    ("python work.py run use \\\n  --timeout-seconds 900", {"stage": "use", "limit_seconds": 900.0,
+                                                           "latest_return_seconds": 900 + 900 + 60}),
     ("python -B lib/work.py --repo o/r --issue 5 --root .", None),
     ("python -m pytest -q lib/tests/test_work.py", None),
     ("sleep 9000", None),
@@ -113,7 +125,7 @@ def test_a_check_inside_its_limit_is_named_running_with_its_time_and_never_stuck
 def test_a_check_past_its_latest_return_is_a_stuck_step(tmp_path):
     reading = launch(tmp_path, ("a", "Bash", {"command": CHECK, "timeout": 86_400_000}, False))
     _text, named = compose(builder_wait.running(reading, T0 + timedelta(hours=9)))
-    assert named == ["stuck-step: the check run use has run 9h00m, past its latest return of 8h16m"]
+    assert named == ["stuck-step: the check run use has run 9h00m awake, past its latest return of 8h16m"]
 
 
 @pytest.mark.parametrize("hours, stuck", [(1.9, False), (2.1, True)])
@@ -122,8 +134,8 @@ def test_another_step_is_stuck_once_it_has_run_longer_than_the_lease(tmp_path, h
                                               "description": "Run the tests"}, False))
     text, named = compose(builder_wait.running(reading, T0 + timedelta(hours=hours)))
     assert f"running: Bash: Run the tests for {int(hours)}h{int(hours * 60) % 60:02d}m; command timeout 24h00m" in text
-    assert named == ([f"stuck-step: Bash: Run the tests has run 2h06m, past the 2h00m lease, and is not one of the "
-                      "entrance's checks"] if stuck else [])
+    assert named == (["stuck-step: Bash: Run the tests has run 2h06m awake, past the 2h00m lease, and is not one of "
+                      "the entrance's checks"] if stuck else [])
 
 
 def test_a_step_given_no_timeout_reads_the_two_minute_default(tmp_path):
@@ -166,4 +178,36 @@ def test_a_codex_builders_running_check_is_read_as_a_check_with_no_command_timeo
     assert running["check"]["stage"] == "use" and running["timeout_seconds"] is None
     text, named = compose(running)
     assert "the check run use, for 5h00m; its own limit 8h00m, latest return 8h16m; no command timeout read" in text
+    assert named == []
+
+
+def test_a_standby_the_lease_didnt_count_never_makes_a_working_step_stuck(tmp_path):
+    """The builder started at T0 and has run 10h on the wall but 1h50m awake: the night's sleep isn't the step's."""
+    asleep = launch(tmp_path, ("a", "Bash", {"command": "python -m pytest -q", "description": "Run the tests"},
+                               False), run={"launched_at": stamp(T0), "lease": {"awake_seconds_run": 6600}})
+    running = builder_wait.running(asleep, T0 + timedelta(hours=10))
+    assert running["running_seconds"] == 36000 and running["awake_running_seconds"] == 6600
+    assert compose(running)[1] == []
+    # Past the lease in awake time, it is stuck, and named by its awake time.
+    awake = launch(tmp_path, ("a", "Bash", {"command": "python -m pytest -q", "description": "Run the tests"},
+                              False), run={"launched_at": stamp(T0), "lease": {"awake_seconds_run": 7800}})
+    assert compose(builder_wait.running(awake, T0 + timedelta(hours=10)))[1] == [
+        "stuck-step: Bash: Run the tests has run 2h10m awake, past the 2h00m lease, and is not one of the "
+        "entrance's checks"]
+
+
+def test_a_stopped_builders_unreturned_step_is_not_running(tmp_path):
+    gone = {**run_lifecycle.process_identity(), "birth": "an earlier process"}
+    stopped = launch(tmp_path, ("a", "Bash", {"command": "sleep 9000"}, False), launcher=gone)
+    assert stopped.stopped() and builder_wait.running(stopped, T0 + timedelta(hours=3)) is None
+
+
+def test_a_check_a_helper_runs_inside_the_builders_step_is_the_check_it_waits_on(tmp_path):
+    reading = launch(tmp_path, ("a", "Agent", {"description": "Run use in a helper"}, False),
+                     ("h", "Bash", {"command": CHECK}, True))
+    running = builder_wait.running(reading, T0 + timedelta(hours=2, minutes=10))
+    assert running["check"]["helper"] and running["check"]["stage"] == "use"
+    text, named = compose(running)
+    assert ("running: Agent: Run use in a helper for 2h10m, its helper running the check run use for 2h10m; its own "
+            "limit 8h00m, latest return 8h16m; no command timeout read") in text
     assert named == []

@@ -6554,6 +6554,12 @@ def _launch_reader(context: dict, seat: dict, retry_of: str | None) -> dict:
     # The run's printed return time is the first launch's; every later launch takes the stage's whole limit from its start.
     deadline = ((lifecycle.current_deadline() if seat["seat"] == 1 and not seat["attempts"] else None)
                 or lifecycle.stage_deadline("cold-reader", context["timeout"]))
+    late = _later_reader_outlasts(deadline) if deadline is not lifecycle.current_deadline() else None
+    if late is not None:
+        # The shell would cut the whole reading with nothing posted, so this launch is refused before it starts.
+        recipient_tree.remove_tree(reading.parent)
+        return {"refused": replace(decision, dispatch=False, continuity=None, status="refused",
+                                   reason="check-outlasts-command-limit", detail=late)}
     vendor = reader["vendor"]
     launch_plan = _launch_plan(state, decision, resolve_comparison=False)
     settings = setting_resolution.LaunchSettings(
@@ -12810,34 +12816,64 @@ def check_outlasts(latest_return_seconds: float, cap_seconds: float, ceiling_ms:
             "longest_timeout_seconds": lifecycle.longest_limit(limit - cap_seconds)}
 
 
-def _refuse_outlasting_check(args: argparse.Namespace, window: dict) -> None:
-    """Refuse a launched builder's check too long for the one-command limit its launch recorded, before it makes
-    anything. A hand-started builder's launch records no limit, and a record that can't be read refuses nothing:
-    the guard saves a wasted run and is no authority, so the run goes on and says so."""
+def _builder_command_ceiling(*, say: bool = False) -> int | None:
+    """The one-command limit, in milliseconds, the holding launch recorded for this run's builder, or None.
+
+    A hand-started builder's launch records no limit, and a record that can't be read gives none: the guard saves
+    a wasted run and is no authority, so the run goes on, and with SAY says so.
+    """
     builder = builder_mode()
     if builder is None:
-        return
+        return None
     try:
         controls = _holding_launch_request(builder).get("launch_controls")
     except WorkError as exc:
-        print(f"work: the builder's one-command limit was not read, so this check's length was not compared "
-              f"with it: {exc}", flush=True)
-        return
+        if say:
+            print(f"work: the builder's one-command limit was not read, so this check's length was not compared "
+                  f"with it: {exc}", flush=True)
+        return None
     ceiling = controls.get("command_ceiling_ms") if isinstance(controls, dict) else None
-    if isinstance(ceiling, bool) or not isinstance(ceiling, int) or ceiling <= 0:
+    return None if isinstance(ceiling, bool) or not isinstance(ceiling, int) or ceiling <= 0 else ceiling
+
+
+def _outlasting_detail(stage: str, found: dict, ceiling: int, what: str) -> str:
+    longest = found["longest_timeout_seconds"]
+    # The plan's figure is the check's: a limit cut below it runs a different check, so that case is a stop.
+    return (f"run {stage}: {what} {found['latest_return_seconds']:g} seconds after the call, past this builder's "
+            f"one-command limit of {found['command_limit_seconds']:g} seconds ({ceiling} ms), so the shell would "
+            "cut it before it returns; nothing more was made. "
+            + (f"The longest --timeout-seconds that fits at this cap is {longest:g}. Give the check a limit that "
+               "fits only where the settled plan allows one; where its figure is longer, the check can't be run as "
+               "planned in one command, which the handoff's stop rule reports as a `cannot-launch` stop naming this "
+               "check." if longest is not None else
+               "No --timeout-seconds fits at this cap, so the check can't be run in one command, which the "
+               "handoff's stop rule reports as a `cannot-launch` stop naming this check."))
+
+
+def _refuse_outlasting_check(args: argparse.Namespace, window: dict) -> None:
+    """Refuse a launched builder's check too long for the one-command limit its launch recorded, before it makes
+    anything."""
+    ceiling = _builder_command_ceiling(say=True)
+    if ceiling is None:
         return
     cap = (window.get("preflight_cap") or {}).get("seconds") or 0.0
     found = check_outlasts(window["latest_return_seconds"], cap, ceiling)
-    if found is None:
-        return
-    longest = found["longest_timeout_seconds"]
-    raise BuilderRefused("check-outlasts-command-limit", (
-        f"run {args.stage}: this check's latest return is {found['latest_return_seconds']:g} seconds after its "
-        f"call, past this builder's one-command limit of {found['command_limit_seconds']:g} seconds ({ceiling} "
-        "ms), so the shell would cut it before it returns; nothing was made. "
-        + (f"The longest --timeout-seconds that fits at this cap is {longest:g}: give the check a limit that "
-           "fits, or report that it can't be done in one run." if longest is not None else
-           "No --timeout-seconds fits at this cap: report that it can't be done in one run.")))
+    if found is not None:
+        raise BuilderRefused("check-outlasts-command-limit",
+                             _outlasting_detail(args.stage, found, ceiling, "this check's latest return is"))
+
+
+def _later_reader_outlasts(deadline) -> str | None:
+    """Whether a later cold-reader launch, which takes the stage's whole limit from its own start, would end past
+    the builder's one-command limit counted from the run's call; the window checked the first launch only."""
+    ceiling = _builder_command_ceiling()
+    opened = lifecycle.current_deadline()
+    if ceiling is None or opened is None:
+        return None
+    latest = (time.monotonic() - opened.started) + deadline.latest_return_seconds()
+    found = check_outlasts(latest, deadline.cap or 0.0, ceiling)
+    return None if found is None else _outlasting_detail(
+        "cold-reader", found, ceiling, "a replacement reader launched now would return as late as")
 
 
 def _holding_launch_vendor(builder: dict) -> tuple[str, str]:
