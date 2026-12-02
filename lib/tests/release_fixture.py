@@ -131,28 +131,23 @@ class Home:
         value.take_before(60)
         return value
 
-    def bundle(self, comparison: dict) -> None:
-        """The launch's request and run records, as the launcher leaves them once it stops.
 
-        The launch opens at the comparison's before-snapshot and completes at its after-snapshot,
-        so a change's timing reads against the launch as it would on a real run.
-        """
-        request = {"schema_version": 2, "dispatch_id": OWN, "work": WORK, "stage": "build",
-                   "launched_at": comparison.get("before_at") or comparison["after_at"],
-                   "requested": {"vendor": "claude"},
-                   "write_bound": {"file_tools": None, "memory": None, "comparison": {"coverage": []},
-                                   "shell": launch_bound.SHELL}}
-        run = {"schema_version": 2, "dispatch_id": OWN, "lifecycle": "completed",
-               "completed_at": comparison["after_at"], "outcome": "success",
-               "attempts": [{"vendor": "claude", "launched": True}], "launch_comparison": comparison}
-        (self.store / "launch.md.request.json").write_text(json.dumps(request), encoding="utf-8")
-        (self.store / "launch.md.run.json").write_text(json.dumps(run), encoding="utf-8")
+def entrance(store: Path, comparison: dict, accounts: tuple[dict, ...] = ()) -> dict:
+    """Give the entrance the same records a stopped launch leaves so it can decide what is owed.
 
-
-def entrance(home: Home, comparison: dict, accounts: tuple[dict, ...] = ()) -> dict:
-    """The entrance's reading of this one launch, through its own launch-findings evaluation."""
+    Design: lib/DESIGN.md#what-a-launch-comparison-releases
+    """
     import work
-    home.bundle(comparison)
+    request = {"schema_version": 2, "dispatch_id": OWN, "work": WORK, "stage": "build",
+               "launched_at": comparison.get("before_at") or comparison["after_at"],
+               "requested": {"vendor": "claude"},
+               "write_bound": {"file_tools": None, "memory": None, "comparison": {"coverage": []},
+                               "shell": launch_bound.SHELL}}
+    run = {"schema_version": 2, "dispatch_id": OWN, "lifecycle": "completed",
+           "completed_at": comparison["after_at"], "outcome": "success",
+           "attempts": [{"vendor": "claude", "launched": True}], "launch_comparison": comparison}
+    (store / "launch.md.request.json").write_text(json.dumps(request), encoding="utf-8")
+    (store / "launch.md.run.json").write_text(json.dumps(run), encoding="utf-8")
     # An account counts only once posted after the launch completed.
     posted = (datetime.fromisoformat(comparison["after_at"]) + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     comments = [{"body": f"<!-- tradecraft:launch-account:v1 dispatch={OWN} -->\n\n```json\n"
@@ -163,7 +158,7 @@ def entrance(home: Home, comparison: dict, accounts: tuple[dict, ...] = ()) -> d
                             "user": {"login": PRODUCER}},
                            issue_comments=comments,
                            config=work.WorkConfig(marker_producers=frozenset({PRODUCER})))
-    state.record_root = home.store
+    state.record_root = store
     work.validate_marker_claims(state)
     report = work._evaluate_launch_findings(state)
     bundle = report["bundles"][0]
@@ -291,7 +286,7 @@ def run(name: str, base: Path) -> dict:
     result = comparison.finish(60)
     if name == "recorded-before":
         result = recorded_before(result)
-    return {"comparison": result, "entrance": entrance(home, result), "home": home}
+    return {"comparison": result, "entrance": entrance(home.store, result), "home": home}
 
 
 def _shown(value: object, base: Path) -> str:

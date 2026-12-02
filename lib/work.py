@@ -6554,6 +6554,12 @@ def _launch_reader(context: dict, seat: dict, retry_of: str | None) -> dict:
     # The run's printed return time is the first launch's; every later launch takes the stage's whole limit from its start.
     deadline = ((lifecycle.current_deadline() if seat["seat"] == 1 and not seat["attempts"] else None)
                 or lifecycle.stage_deadline("cold-reader", context["timeout"]))
+    late = _later_reader_outlasts(deadline) if deadline is not lifecycle.current_deadline() else None
+    if late is not None:
+        # The shell would cut the whole reading with nothing posted, so this launch is refused before it starts.
+        recipient_tree.remove_tree(reading.parent)
+        return {"refused": replace(decision, dispatch=False, continuity=None, status="refused",
+                                   reason="check-outlasts-command-limit", detail=late)}
     vendor = reader["vendor"]
     launch_plan = _launch_plan(state, decision, resolve_comparison=False)
     settings = setting_resolution.LaunchSettings(
@@ -11433,6 +11439,8 @@ def _execute_stage(state: WorkState, decision: Decision, root: Path, instalment:
         command = [
             sys.executable, str(here / "dispatch_seat.py"),
             "--dispatch", str(dispatch), "--root", str(consumer_root),
+            # A consumer tree has no registration of its own. Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+            "--comparison-holder-root", str(root),
             "--work", f"{state.repo}#{state.issue_number}", "--stage", "use",
             "--settings-source", "work entrance use-consumer route",
             "--settings-scope", "use-consumer", "--vendor", "claude", "--own-vendor", own_vendor,
@@ -12797,6 +12805,70 @@ def _holding_launch_request(builder: dict) -> dict:
     return record
 
 
+def check_outlasts(latest_return_seconds: float, cap_seconds: float, ceiling_ms: int,
+                   spent_seconds: float = 0.0) -> dict | None:
+    # The shell would cut a check past the ceiling only at its end, with nothing posted.
+    # Design: lib/DESIGN.md#the-builder-route
+    limit = ceiling_ms / 1000
+    if latest_return_seconds <= limit:
+        return None
+    return {"command_limit_seconds": limit, "latest_return_seconds": latest_return_seconds,
+            "longest_timeout_seconds": lifecycle.longest_limit(limit - spent_seconds - cap_seconds)}
+
+
+def _builder_command_ceiling_ms(*, say: bool = False) -> int | None:
+    # A record that can't be read gives none: the guard saves a wasted run and is no authority over it.
+    builder = builder_mode()
+    if builder is None:
+        return None
+    try:
+        # The ceiling the launcher applied, as it recorded it; the environment isn't the entrance's to read.
+        controls = _holding_launch_request(builder).get("launch_controls")
+    except WorkError as exc:
+        if say:
+            print(f"work: the builder's one-command limit was not read, so this check's length was not compared "
+                  f"with it: {exc}", flush=True)
+        return None
+    ceiling = controls.get("command_ceiling_ms") if isinstance(controls, dict) else None
+    return None if isinstance(ceiling, bool) or not isinstance(ceiling, int) or ceiling <= 0 else ceiling
+
+
+def _outlasting_detail(stage: str, found: dict, ceiling: int, what: str) -> str:
+    longest = found["longest_timeout_seconds"]
+    # The plan's figure is the check's: a limit cut below it runs a different check, so that case is a stop.
+    return (f"run {stage}: {what} {found['latest_return_seconds']:g} seconds after the call, past this builder's "
+            f"one-command limit of {found['command_limit_seconds']:g} seconds ({ceiling} ms), so the shell would "
+            "cut it before it returns; nothing more was made. "
+            + (f"The longest --timeout-seconds that fits at this cap is {longest:g}. Give the check a limit that "
+               "fits only where the settled plan allows one; where its figure is longer, the check can't be run as "
+               "planned in one command, which the handoff's stop rule reports as a `cannot-launch` stop naming this "
+               "check." if longest is not None else
+               "No --timeout-seconds fits at this cap, so the check can't be run in one command, which the "
+               "handoff's stop rule reports as a `cannot-launch` stop naming this check."))
+
+
+def _refuse_outlasting_check(args: argparse.Namespace, window: dict) -> None:
+    ceiling = _builder_command_ceiling_ms(say=True)
+    if ceiling is None:
+        return
+    cap = (window.get("preflight_cap") or {}).get("seconds") or 0.0
+    found = check_outlasts(window["latest_return_seconds"], cap, ceiling)
+    if found is not None:
+        raise BuilderRefused("check-outlasts-command-limit",
+                             _outlasting_detail(args.stage, found, ceiling, "this check's latest return is"))
+
+
+def _later_reader_outlasts(deadline) -> str | None:
+    ceiling = _builder_command_ceiling_ms()
+    opened = lifecycle.current_deadline()
+    if ceiling is None or opened is None:
+        return None
+    spent = time.monotonic() - opened.started
+    found = check_outlasts(spent + deadline.latest_return_seconds(), deadline.cap or 0.0, ceiling, spent)
+    return None if found is None else _outlasting_detail(
+        "cold-reader", found, ceiling, "a replacement reader launched now would return as late as")
+
+
 def _holding_launch_vendor(builder: dict) -> tuple[str, str]:
     """The builder's vendor, from its own launch's request record: a first launch has no completed bundle.
 
@@ -12929,6 +13001,8 @@ def _builder_check(state: WorkState, args: argparse.Namespace, root: Path, githu
         command = [
             sys.executable, str(here / "dispatch_seat.py"),
             "--dispatch", str(dispatch), "--root", str(consumer_root),
+            # A use consumer's neutral root cannot identify its holder. Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+            *(["--comparison-holder-root", str(root)] if stage == "use" else []),
             "--work", f"{state.repo}#{state.issue_number}", "--stage", stage,
             "--settings-source", f"work entrance {stage} route",
             "--settings-scope", "use-consumer" if stage == "use" else "criterion-reader",
@@ -15112,7 +15186,9 @@ def _check_in_command(state: WorkState, args: argparse.Namespace) -> int:
     record = lease.check_in_record(state.repo, state.issue_number)
     earlier = [row for row in lease.rows(record) if row.get("kind") == "check-in"
                and row.get("dispatch") == pointer["dispatch_id"]]
-    named = check_in.names(found, floor, earlier[-1].get("floor") if earlier else None)
+    running_step = builder_wait.running(launch, now)
+    named = check_in.names(found, floor, earlier[-1].get("floor") if earlier else None, running_step,
+                           (lease.of(launch.request) or {}).get("seconds"))
     run_record = launch.run or {}
     ended = (f"{run_record['completed_at']}: {run_record.get('lifecycle') or 'completed'}, "
              f"{run_record.get('outcome') or 'no outcome recorded'}"
@@ -15123,6 +15199,7 @@ def _check_in_command(state: WorkState, args: argparse.Namespace) -> int:
                "last_steps": [step.text() for step in (launch.log.steps[-check_in.LAST_STEPS:]
                                                         if launch.log else [])],
                "progress": _progress_since(state, launch, checks.get("check_reports")),
+               "running": running_step,
                # A Codex builder's reviewer decisions since its launch began; None for a Claude builder's log.
                "reviewer": builder_wait.reviewer_line(launch), **values}
     text = check_in.compose(builder, found, floor, named)
@@ -15167,8 +15244,9 @@ def _run_entry(
                                             declared=args.timeout_seconds is not None,
                                             cap=cap_seconds, cap_reason=cap_reason)
         # Design: lib/DESIGN.md#a-runs-window-and-the-entrances-cap
-        # The stage's first output names the latest time it can return, before any read.
+        # The stage's first output names the latest time it can return, before any read but a builder's limit.
         window = lifecycle.window_line(deadline)
+        _refuse_outlasting_check(args, window)
         declaration = (cap_declaration.write(_records_home(None), f"{args.repo}#{args.issue}", args.stage,
                                              deadline, window)
                        if deadline.cap_declared and not getattr(args, "preview", False) else None)

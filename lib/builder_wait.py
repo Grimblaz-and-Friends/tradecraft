@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import sys
 import time
@@ -109,9 +110,24 @@ def _one_line(text: str) -> str:
     return text if len(text) <= WHAT_LIMIT else text[:WHAT_LIMIT - 3] + "..."
 
 
+# Only Claude's shell tools name a timeout; a Codex step's log names none.
+SHELL_TOOLS = ("Bash", "PowerShell")
+# What Claude's shell gives a command whose call names no timeout.
+DEFAULT_COMMAND_SECONDS = 120.0
+# Known by the command that runs it, so a check-in reads no stage's records to tell a check.
+CHECK = re.compile(r"work\.py['\"]?\s+run\s+([a-z][a-z-]*)")
+# Read as the entrance's float parser reads it, so an exponent doesn't cut the figure short.
+CHECK_LIMIT = re.compile(r"--timeout-seconds(?:=|\s+)['\"]?([0-9.eE+-]+)")
+CHECK_CAP = re.compile(r"--preflight-cap-seconds(?:=|\s+)['\"]?([0-9.eE+-]+)")
+# So another command's flags, on a later line or after a separator, can't set the check's.
+INVOCATION_END = re.compile(r"(?<![\\`])\n|&&|\|\||;|\|")
+
+
 class Step:
-    def __init__(self, tool: str, what: str, helper: bool, at: datetime | None, identity: str | None):
+    def __init__(self, tool: str, what: str, helper: bool, at: datetime | None, identity: str | None,
+                 command: str | None = None, timeout: float | None = None):
         self.tool, self.what, self.helper, self.at, self.identity = tool, what, helper, at, identity
+        self.command, self.timeout_ms = command, timeout
 
     def text(self) -> str:
         return f"{self.tool}: {self.what}" if self.what else self.tool
@@ -170,7 +186,8 @@ class Log:
         return new
 
     def _codex(self, record: dict) -> list[Step]:
-        new = [Step(step.tool, _one_line(step.what), False, step.at, step.identity)
+        # Its command goes with it, so a check it runs is read as one; Codex's log names no command timeout.
+        new = [Step(step.tool, _one_line(step.what), False, step.at, step.identity, step.command)
                for step in self.codex.feed(record)]
         self.steps.extend(new)
         return new
@@ -199,8 +216,12 @@ class Log:
                 continue
             if identity is not None:
                 self.seen.add(identity)
-            step = Step(str(block.get("name") or "tool"), _what(block.get("input")),
-                        record.get("parent_tool_use_id") is not None, at, identity)
+            tool, tool_input = str(block.get("name") or "tool"), block.get("input")
+            shell = tool in SHELL_TOOLS and isinstance(tool_input, dict)
+            command = tool_input.get("command") if shell and isinstance(tool_input.get("command"), str) else None
+            timeout = _number(tool_input.get("timeout")) if shell else None
+            step = Step(tool, _what(tool_input), record.get("parent_tool_use_id") is not None, at, identity,
+                        command, timeout)
             self.steps.append(step)
             new.append(step)
         return new
@@ -350,6 +371,62 @@ def reading(launch: Launch, now: datetime) -> dict[str, object]:
         "last_step": last.text() if last is not None else None,
         "last_step_running_seconds": running_step,
     }
+
+
+def _flag(pattern: re.Pattern, invocation: str) -> float | None:
+    """The flag's last value in the invocation, as the entrance's argument parser keeps the last."""
+    found = pattern.findall(invocation)
+    try:
+        return _number(float(found[-1])) if found else None
+    except ValueError:
+        return None
+
+
+def check_of(command: str | None) -> dict | None:
+    found = CHECK.search(command or "")
+    if found is None:
+        return None
+    rest = command[found.end():]
+    end = INVOCATION_END.search(rest)
+    invocation = rest[:end.start()] if end else rest
+    limit = _flag(CHECK_LIMIT, invocation) or lifecycle.DEFAULT_STAGE_TIMEOUT_SECONDS
+    cap = _flag(CHECK_CAP, invocation) or lifecycle.PREFLIGHT_CAP_SECONDS
+    return {"stage": found.group(1), "limit_seconds": limit,
+            "latest_return_seconds": cap + limit + lifecycle.cleanup_reserve(limit)}
+
+
+def _unfinished(log: Log, step: Step) -> bool:
+    return step.identity is not None and step.identity not in log.finished and step.at is not None
+
+
+def running(launch: Launch, now: datetime) -> dict | None:
+    log = launch.log
+    last = next((step for step in reversed(log.steps) if not step.helper), None) if log else None
+    # A stopped builder's step isn't running, whatever its log last said.
+    if last is None or not _unfinished(log, last) or launch.completed or launch.stopped():
+        return None
+    held = launch.run.get("lease") if isinstance(launch.run.get("lease"), dict) else {}
+    awake, started = _number(held.get("awake_seconds_run")), launch.builder_started
+    # Understated, never overstated, so a sleep never makes a working step stuck.
+    standby = max(0.0, (now - started).total_seconds() - awake) if awake is not None and started else 0.0
+
+    def ran(step: Step) -> dict:
+        wall = max(0, int((now - step.at).total_seconds()))
+        return {"running_seconds": wall, "awake_running_seconds": max(0, int(wall - standby))}
+    given = last.timeout_ms / 1000 if last.timeout_ms is not None else None
+    value = {"step": last.text(), **ran(last), "timeout_seconds": given, "check": None}
+    check = check_of(last.command)
+    if check is not None:
+        value["check"] = {**check, **ran(last)}
+    else:
+        # The builder waits on one step at a time, so a helper's running check begun inside it is what it waits on.
+        helped = next((step for step in reversed(log.steps) if step.helper and step.at is not None
+                       and step.at >= last.at and _unfinished(log, step) and check_of(step.command)), None)
+        if helped is not None:
+            value["check"] = {**check_of(helped.command), **ran(helped), "helper": True}
+    if last.tool in SHELL_TOOLS and given is None:
+        value["timeout_seconds"], value["timeout_default"] = DEFAULT_COMMAND_SECONDS, True
+    return value
 
 
 def read_once(pointer: dict, now: datetime | None = None) -> dict[str, object]:

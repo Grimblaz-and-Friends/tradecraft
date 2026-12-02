@@ -351,28 +351,64 @@ def _registry_rows(path: Path) -> list[dict] | None:
     return value["worktrees"]
 
 
-def _git_lines(root: Path, *arguments: str) -> list[str]:
-    try:
-        result = run_read(["git", "-C", str(root), *arguments], cwd=Path(root),
-                          timeout=lifecycle.probe_timeout(),
-                          cleanup_deadline=lifecycle.cleanup_deadline())
-    except (OSError, subprocess.TimeoutExpired, TimeoutError):
-        return []
-    if result.returncode:
-        return []
-    return result.stdout.decode("utf-8", "replace").splitlines()
-
-
 def main_clone(root: Path) -> Path | None:
-    for line in _git_lines(root, "worktree", "list", "--porcelain"):
+    """Tell a stale registration from a failed read so lost main coverage holds the launch.
+
+    Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+    """
+    try:
+        result = _git_run(root, lifecycle.probe_timeout(), "worktree", "list", "--porcelain")
+    except (OSError, subprocess.TimeoutExpired, TimeoutError) as exc:
+        if not root.is_dir():
+            return None
+        raise ValueError(f"main checkout of {root} could not be read: {exc}") from exc
+    if result.returncode:
+        error = result.stderr.decode("utf-8", "replace").strip()
+        if "not a git repository" in error.lower() or not root.is_dir():
+            return None
+        raise ValueError(f"main checkout of {root} could not be read: {error[:300]}")
+    for line in result.stdout.decode("utf-8", "replace").splitlines():
         if line.startswith("worktree "):
             return Path(line[len("worktree "):])
-    return None
+    raise ValueError(f"git did not list a main checkout for {root}")
 
 
 def coverage_plan(*, root: Path, home: Path, env: dict[str, str], launcher_plugin: Path,
-                  store: Path, own_request: Path, refs: bool = False) -> list[dict[str, str]]:
-    """What this launch must not touch, fixed before it starts."""
+                  store: Path, own_request: Path, refs: bool = False,
+                  holder_root: Path | None = None) -> list[dict]:
+    """Set coverage while the registrations' checkouts can still identify their repositories.
+
+    Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+    """
+    rows = _registry_rows(registry_path(home)) or []
+    fields = ("root", "holder_root")
+    active = [{key: Path(row[key]).resolve(strict=False) for key in fields
+               if isinstance(row.get(key), str) and row[key]}
+              for row in rows if row.get("active") is True]
+    registered = {path_key(path): path for row in active for path in row.values()}
+    main_clones = {key: clone.resolve(strict=False) for key, path in registered.items()
+                   if path.is_dir() and (clone := main_clone(path)) is not None}
+    launcher = Path(launcher_plugin).resolve(strict=False)
+    plan = coverage_from_values(root=Path(root).resolve(strict=False), home=home, env=env,
+                                launcher_plugin=launcher,
+                                store=store, own_request=own_request, rows=active, main_clones=main_clones,
+                                holder_root=holder_root.resolve(strict=False) if holder_root is not None else None)
+    if refs:
+        # An explicit holder adds file coverage for its rules without extending the repository refs scope.
+        checkouts = [Path(item["path"]) for item in plan if item["method"] == "checkout"
+                     and (holder_root is None or not item.get("own_holder") or item.get("main")
+                          or path_key(Path(item["path"])) == path_key(launcher))]
+        plan.extend(refs_plan(Path(root), checkouts))
+    return plan
+
+
+def coverage_from_values(*, root: Path, home: Path, env: dict[str, str], launcher_plugin: Path,
+                         store: Path, own_request: Path, rows: list[dict[str, Path]],
+                         main_clones: dict[str, Path], holder_root: Path | None = None) -> list[dict]:
+    """Keep the checkouts this launch can affect for later sessions or reads for itself.
+
+    Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+    """
     config = Path(env.get("CLAUDE_CONFIG_DIR") or home / ".claude")
     cache = Path(env.get("CLAUDE_CODE_PLUGIN_CACHE_DIR") or config / "plugins")
     tradecraft = home / ".tradecraft"
@@ -390,31 +426,25 @@ def coverage_plan(*, root: Path, home: Path, env: dict[str, str], launcher_plugi
         {"item": "dispatch-records", "path": str(store), "method": "records"},
         {"item": "own-request", "path": str(own_request), "method": "sha256"},
     ]
-    own = path_key(Path(root).resolve(strict=False))
-    checkouts: dict[str, Path] = {}
-    rows = _registry_rows(registry_path(home)) or []
-    registered = []
-    for row in rows:
-        if row.get("active") is not True:
-            continue
-        for key in ("root", "holder_root"):
-            if isinstance(row.get(key), str) and row[key]:
-                registered.append(Path(row[key]).resolve(strict=False))
-    for path in list(registered):
-        clone = main_clone(path) if path.is_dir() else None
-        if clone is not None:
-            registered.append(clone.resolve(strict=False))
-    for path in registered:
-        if path_key(path) != own:
-            checkouts.setdefault(path_key(path), path)
-    plugin = Path(launcher_plugin).resolve(strict=False)
-    if path_key(plugin) not in checkouts and path_key(plugin) != own:
-        plan.append({"item": "launcher-plugin", "path": str(plugin), "method": "checkout"})
-    for _key, path in sorted(checkouts.items()):
-        plan.append({"item": "checkout:" + str(path), "path": str(path), "method": "checkout"})
-    if refs:
-        plan.extend(refs_plan(Path(root), [Path(item["path"]) for item in plan
-                                           if item["method"] == "checkout"]))
+    own = path_key(root)
+    checkouts: dict[str, dict] = {}
+    for path in main_clones.values():
+        key = path_key(path)
+        if key != own:
+            checkouts[key] = {"item": "checkout:" + str(path), "path": str(path),
+                              "method": "checkout", "main": True}
+    # A neutral consumer tree or artifact copy has no row of its own. Its entrance names the holder.
+    holders = [holder_root] if holder_root is not None else [
+        row["holder_root"] for row in rows if "holder_root" in row and "root" in row and path_key(row["root"]) == own]
+    for holder in holders:
+        key = path_key(holder)
+        if key != own:
+            checkout = checkouts.setdefault(key, {"item": "checkout:" + str(holder), "path": str(holder),
+                                                  "method": "checkout"})
+            checkout["own_holder"] = True
+    if path_key(launcher_plugin) not in checkouts and path_key(launcher_plugin) != own:
+        plan.append({"item": "launcher-plugin", "path": str(launcher_plugin), "method": "checkout"})
+    plan.extend(checkouts[key] for key in sorted(checkouts))
     return plan
 
 
@@ -650,6 +680,45 @@ def _diff_entries(item: str, top: str, before: dict, after: dict, method: str) -
     return changes
 
 
+def _main_refs(plan: list[dict], before: dict, after: dict) -> dict[str, tuple[dict, dict]]:
+    """A failed refs read cannot establish the scope of a file exclusion.
+
+    Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+    """
+    pairs = {}
+    for item in plan:
+        if item["method"] != REFS_METHOD:
+            continue
+        first, second = before.get(item["item"], {}), after.get(item["item"], {})
+        if first.get("status") == second.get("status") == "compared":
+            # The first copy is the main one, even when its git directory is elsewhere.
+            main = next(iter(first.get("copies", {}).values()), None)
+            if main:
+                pairs[path_key(Path(main["path"]))] = first, second
+    return pairs
+
+
+def _exclude_nested_copies(changes: list[dict], top: Path, states: tuple[dict, dict]) -> tuple[list[dict], list[str]]:
+    """Keep a linked copy out of the main checkout even if its .git link has disappeared.
+
+    Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+    """
+    copies = {path_key(Path(copy["path"])): copy["path"]
+              for state in states for copy in state["copies"].values()
+              if path_key(Path(copy["path"])) != path_key(top) and contains(top, Path(copy["path"]))}
+    if not copies:
+        return changes, []
+    kept, omitted = [], set()
+    for change in changes:
+        path = Path(change["path"])
+        excluded = [copies[key] for part in (path, *path.parents) if (key := path_key(part)) in copies]
+        if excluded:
+            omitted.update(excluded)
+        else:
+            kept.append(change)
+    return kept, sorted(omitted)
+
+
 # The owner's limit on everything between the after-walk and the final record.
 COMPARING_SECONDS = 120.0
 OWN_WORK, FOUND, RELEASED = "own", "found", "released"
@@ -674,6 +743,8 @@ def compare(plan: list[dict], before: dict, after: dict, *, root: Path, holder_s
     started, ended = _moment(before_at), _moment(after_at)
     changes, coverage, refs = [], [], []
     defaults, known_copies = {}, []
+    main_refs = _main_refs(plan, before, after)
+    update_candidates = []
     for item in plan:
         name, top = item["item"], item["path"]
         first, second = before.get(name, {}), after.get(name, {})
@@ -723,8 +794,15 @@ def compare(plan: list[dict], before: dict, after: dict, *, root: Path, holder_s
                         "absent" not in statuses:
                     changes.append({"item": name, "path": top, "change": "modified"})
             continue
-        changes.extend(_diff_entries(name, top, first.get("entries") or {},
-                                     second.get("entries") or {}, item["method"]))
+        item_changes = _diff_entries(name, top, first.get("entries") or {},
+                                     second.get("entries") or {}, item["method"])
+        if item.get("main") and (states := main_refs.get(path_key(Path(top)))):
+            item_changes, omitted = _exclude_nested_copies(item_changes, Path(top), states)
+            if omitted:
+                coverage[-1]["former_copies"] = omitted
+            if item_changes and not item.get("own_holder"):
+                update_candidates.append((coverage[-1], Path(top), states))
+        changes.extend(item_changes)
     own_root = Path(root).resolve(strict=False)
     # A change still None when the allowance ends was never examined, so nothing may call it credited or clean.
     outcome: list = [FOUND if change["change"] == "uncompared" else None for change in changes]
@@ -736,7 +814,23 @@ def compare(plan: list[dict], before: dict, after: dict, *, root: Path, holder_s
     try:
         # Decided in memory before the store is read, so a released change never waits on that read.
         # Design: lib/DESIGN.md#what-a-launch-comparison-releases
-        releases, reasons = launch_release.release(plan, changes, before, after, check=lambda: _check(limit))
+        updates = {}
+        for entry, top, (first, second) in update_candidates:
+            checkout = path_key(top)
+            old = (first["copies"].get(checkout) or {}).get("head")
+            new = (second["copies"].get(checkout) or {}).get("head")
+            if old and new and old != new:
+                remote_ref = first.get("default_ref")
+                if remote_ref != second.get("default_ref"):
+                    entry["update_reading_reason"] = "the identified remote default branch changed during the run"
+                    continue
+                reading = _read_default_update(top, limit, old, new, remote_ref)
+                if "reason" in reading:
+                    entry["update_reading_reason"] = reading["reason"]
+                else:
+                    updates[entry["item"]] = reading
+        releases, reasons = launch_release.release(plan, changes, before, after, updates=updates,
+                                                  check=lambda: _check(limit))
         for index, reason in reasons.items():
             changes[index]["reason"] = reason
         # Sorted in memory first, so a slow store read never leaves the run's own edits unexamined.
@@ -934,7 +1028,8 @@ DIRECTORY_FORMS = re.compile(
 
 def _git_run(path: Path, timeout: float, *arguments: str):
     # The C locale keeps git's messages in English, which refs_plan reads.
-    env = {**os.environ, "LC_ALL": "C", "LANGUAGE": "C"}
+    # A status read is evidence, so its optional index refresh stays off.
+    env = {**os.environ, "LC_ALL": "C", "LANGUAGE": "C", "GIT_OPTIONAL_LOCKS": "0"}
     return run_read(["git", "-C", str(path), *arguments], cwd=Path(path),
                     timeout=timeout, env=env, cleanup_deadline=lifecycle.cleanup_deadline())
 
@@ -975,15 +1070,26 @@ def refs_plan(root: Path, checkouts: list[Path]) -> list[dict[str, str]]:
     return items
 
 
-def _git_out(path: Path, end: float, *arguments: str) -> list[str]:
+def _git_out(path: Path, end: float, *arguments: str, nul: bool = False,
+             allow_no_match: bool = False) -> list[str]:
+    """Git shares the comparison allowance, and NUL framing preserves paths with newlines.
+
+    Design: lib/DESIGN.md#what-a-launch-comparison-releases
+    """
     _check(end)
     try:
-        result = _git_run(path, max(0.1, end - time.monotonic()), *arguments)
+        timeout = max(0.1, end - time.monotonic()) if math.isfinite(end) else lifecycle.probe_timeout()
+        result = _git_run(path, timeout, *arguments)
     except (subprocess.TimeoutExpired, TimeoutError) as exc:
         raise _Expired(f"git {arguments[0]} ran out of time") from exc
+    _check(end)
+    if allow_no_match and result.returncode == 1:
+        return []
     if result.returncode:
         raise ValueError(f"git {' '.join(arguments[:2])} failed: "
                          + result.stderr.decode("utf-8", "replace").strip()[:300])
+    if nul:
+        return result.stdout.decode("utf-8", "surrogateescape").rstrip("\0").split("\0") if result.stdout else []
     return result.stdout.decode("utf-8", "replace").splitlines()
 
 
@@ -1012,16 +1118,10 @@ def _short(ref: str | None) -> str | None:
     return ref[len("refs/heads/"):] if ref and ref.startswith("refs/heads/") else ref
 
 
-def _default_branch(remotes: list[str], copies: dict[str, dict]) -> tuple[str | None, str]:
-    """The repository's default branch, by the first rule that applies.
+def _default_remote_ref(remotes: list[str]) -> tuple[str | None, str]:
+    """Choose the remote that supplies the default, since it is the branch others share.
 
-    The remote's ``HEAD`` names the branch others share and move, so it comes
-    first: ``origin``'s, else that of the only remote, since with several no one
-    remote is the shared one. A repository with a remote but no such ``HEAD``
-    has no default identified, because its main working copy may have a feature
-    branch checked out, and exempting that would let a named change go unheld.
-    Only a repository with no remote at all falls back to the branch its main
-    working copy has checked out, the one branch it shares with itself.
+    Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
     """
     symbolic = {}
     for line in remotes:
@@ -1032,9 +1132,20 @@ def _default_branch(remotes: list[str], copies: dict[str, dict]) -> tuple[str | 
                          ("the only remote's HEAD", next(iter(names)) if len(names) == 1 else None)):
         target = symbolic.get(f"refs/remotes/{remote}/HEAD") if remote else None
         if target and target.startswith(f"refs/remotes/{remote}/"):
-            return target[len(f"refs/remotes/{remote}/"):], rule
-    if names:
-        return None, "none identified: a remote has no HEAD"
+            return target, rule
+    return None, "none identified: a remote has no HEAD" if names else "none identified"
+
+
+def _default_branch(remotes: list[str], copies: dict[str, dict]) -> tuple[str | None, str]:
+    """For branch listings, a repository with no remote can share just its main copy's branch.
+
+    Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+    """
+    ref, rule = _default_remote_ref(remotes)
+    if ref:
+        return ref.split("/", 3)[3], rule
+    if rule == "none identified: a remote has no HEAD":
+        return None, rule
     first = next(iter(copies.values()), None)
     if first and first.get("branch"):
         return _short(first["branch"]), "the main working copy's branch"
@@ -1042,6 +1153,8 @@ def _default_branch(remotes: list[str], copies: dict[str, dict]) -> tuple[str | 
 
 
 def _refs_state(item: dict, end: float) -> dict[str, object]:
+    # Keep the remote ref beside the listing rule so update reads never use the local branch.
+    # Design: lib/DESIGN.md#what-a-launch-comparison-releases
     if item.get("unavailable") == "not-a-repository":
         return {"status": "not-a-repository"}
     if item.get("unavailable"):
@@ -1059,7 +1172,65 @@ def _refs_state(item: dict, end: float) -> dict[str, object]:
             remotes.append(ref + "\0" + target)
     default, rule = _default_branch(remotes, copies)
     return {"status": "compared", "copies": copies, "branches": branches,
-            "default": default, "default_rule": rule}
+            "default": default, "default_rule": rule, "default_ref": _default_remote_ref(remotes)[0]}
+
+
+def _dirty_update_paths(top: Path, end: float, head: str, paths: dict[str, str]) -> set[str]:
+    """Checking deleted paths directly catches ignored or untracked recreations without another walk.
+
+    Design: lib/DESIGN.md#what-a-launch-comparison-releases
+    """
+    output = _git_out(top, end, "status", "--porcelain=v2", "-z", "--branch", "--no-ahead-behind",
+                      "--no-renames", "--ignore-submodules=none", "--untracked-files=no", nul=True)
+    if f"# branch.oid {head}" not in output:
+        raise ValueError("main checkout HEAD moved after the snapshot")
+    dirty = {entry.split(" ", 8)[8] for entry in output if entry.startswith("1 ")}
+    dirty.update(entry.split(" ", 10)[10] for entry in output if entry.startswith("u "))
+    # Git can omit changes when its index says to skip the worktree or assume the path is unchanged.
+    flags = _git_out(top, end, "ls-files", "-v", "-z", nul=True)
+    dirty.update(entry[2:] for entry in flags if entry[:1] == "S" or entry[:1].islower())
+    tracked = {Path(path) for path, status in paths.items() if status != "D"}
+    # A deleted file can give way to a tracked file with a different spelling or to a tracked directory.
+    replacement_dirs = {parent for path in tracked for parent in path.parents}
+    replacements = {path.as_posix().casefold(): path for path in tracked | replacement_dirs}
+    for path, status in paths.items():
+        if status != "D":
+            continue
+        _check(end)
+        try:
+            entry = (top / path).lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        if replacement := replacements.get(Path(path).as_posix().casefold()):
+            # Only the filesystem can tell whether two spellings resolve to the same entry.
+            try:
+                if os.path.samestat(entry, (top / replacement).lstat()):
+                    continue
+            except (FileNotFoundError, NotADirectoryError):
+                pass
+        dirty.add(path)
+    return dirty.intersection(paths)
+
+
+def _read_default_update(top: Path, end: float, before: str, after: str, remote_ref: str | None) -> dict:
+    """The remote-tracking tip can distinguish a published update from a local commit.
+
+    Design: lib/DESIGN.md#what-a-launch-comparison-releases
+    """
+    if not remote_ref:
+        return {"reason": "no remote default branch identified"}
+    try:
+        tip, = _git_out(top, end, "rev-parse", "--verify", "--end-of-options", remote_ref)
+        forward = before in _git_out(top, end, "merge-base", "--all", before, after, allow_no_match=True)
+        on_remote = after in _git_out(top, end, "merge-base", "--all", after, tip, allow_no_match=True)
+        paths = _git_out(top, end, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff",
+                         "--no-textconv", before, after, "--", nul=True)
+        changed = dict(zip(paths[1::2], paths[::2], strict=True))
+        dirty = _dirty_update_paths(top, end, after, changed)
+    except (OSError, ValueError) as exc:
+        return {"reason": str(exc)}
+    return {"before": before, "after": after, "ref": remote_ref, "tip": tip,
+            "forward": forward, "on_remote": on_remote, "changed": set(changed), "dirty": dirty}
 
 
 def _refs_changes(name: str, first: dict, second: dict, root: Path, live: list[dict]
@@ -1364,7 +1535,7 @@ class Comparison:
                  own_output: Path, own_request: Path, holder_session_id: str | None,
                  dispatch_id: str, home: Path | None = None, store: Path | None = None,
                  refs: bool = False, own_pointer: Path | None = None,
-                 own_row_resnapshot: bool = False):
+                 own_row_resnapshot: bool = False, holder_root: Path | None = None):
         import dispatch_record as records
         self.root, self.own_output, self.dispatch_id = Path(root), Path(own_output), dispatch_id
         self.holder_session_id = holder_session_id
@@ -1375,7 +1546,7 @@ class Comparison:
         self.plan = coverage_plan(root=self.root, home=self.home,
                                   env=dict(os.environ if env is None else env),
                                   launcher_plugin=launcher_plugin, store=self.store,
-                                  own_request=own_request, refs=refs)
+                                  own_request=own_request, refs=refs, holder_root=holder_root)
         if own_pointer is not None:
             # A stretch launch's pointer is what its tree check reads, so removing or rewriting it is
             # held as the request record's would be. Design: lib/DESIGN.md#a-builders-own-checks-and-writes

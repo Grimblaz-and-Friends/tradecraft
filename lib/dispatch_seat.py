@@ -766,7 +766,8 @@ def _run_dispatch(args, deadline, *, now=None) -> int:
                 comparison = launch_bound.Comparison(
                     root=root, env=None, launcher_plugin=Path(__file__).resolve().parent.parent,
                     own_output=output, own_request=request_path, holder_session_id=None,
-                    dispatch_id=request["dispatch_id"], refs=True)
+                    dispatch_id=request["dispatch_id"], refs=True,
+                    holder_root=getattr(args, "comparison_holder_root", None))
             except (OSError, ValueError, TypeError) as exc:
                 plan_error = f"coverage could not be planned: {exc}"
             request["write_bound"] = launch_bound.write_bound_record(
@@ -1197,6 +1198,8 @@ def parser() -> argparse.ArgumentParser:
     )
     cli.add_argument("--dispatch", type=Path, required=True)
     cli.add_argument("--root", type=Path, required=True)
+    cli.add_argument("--comparison-holder-root", type=Path,
+                     help="holder checkout to watch when the launch runs in a consumer tree")
     cli.add_argument("--vendor", choices=VENDORS, required=True)
     # Any vendor a hand-started builder declared; only a launcher vendor is ever a fallback.
     cli.add_argument("--own-vendor", type=_vendor_name, required=True)

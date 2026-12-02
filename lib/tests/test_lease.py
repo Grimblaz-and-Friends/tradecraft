@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
+import math
 from pathlib import Path
 import sys
 import threading
@@ -143,6 +144,16 @@ def test_the_launchers_first_write_never_undoes_a_holders(tmp_path):
     assert lease.read(path)["action"] == "renew" and lease.read(path)["sequence"] == 1
 
 
+def test_the_block_carries_a_command_figure_and_one_without_it_reads_as_its_lease():
+    assert lease.block() == {"schema": 1, "seconds": 7200.0, "check_in_seconds": 3000.0, "command_seconds": 86400.0}
+    assert lease.of({"handoff": {"lease": lease.block()}})["command_seconds"] == 86400.0
+    assert lease.of({"handoff": {"lease": lease.block(40, 10, 30)}})["command_seconds"] == 30.0
+    older = {"schema": 1, "seconds": 7200.0, "check_in_seconds": 3000.0}
+    assert lease.of({"handoff": {"lease": older}}) == {**older, "command_seconds": 7200.0}
+    for bad in (0, -1, float("inf"), float("nan"), True, "86400"):
+        assert lease.of({"handoff": {"lease": {**older, "command_seconds": bad}}})["command_seconds"] == 7200.0
+
+
 def test_check_ins_fall_on_a_schedule_from_the_builders_start():
     start = datetime(2026, 11, 29, 6, 0, tzinfo=timezone.utc)
     interval = 3000.0
@@ -210,6 +221,11 @@ def test_an_unrenewed_lease_lapses_and_its_launcher_stops_the_builder(job, monke
     assert logged["lease"]["renewals"] == 0 and logged["lease"]["awake_seconds_left"] == 0
     request = json.loads(implementer.records.sidecar(args.output, ".request.json").read_bytes())
     assert "under a lease of 3 seconds" in request["launch_controls"]["notice"]
+    # The builder's one command runs for the lease block's command figure, not the lease.
+    ceiling = math.floor(lease.of(request)["command_seconds"] * 1000)
+    assert ceiling == 86_400_000 and request["launch_controls"]["command_ceiling_ms"] == ceiling
+    assert json.loads((args.root / "seen-claude.json").read_bytes())["command_ceiling"] == str(ceiling)
+    assert request["recipient_allocation_seconds"] == 3
 
 
 def test_a_lease_renewed_at_each_check_in_runs_past_three_renewals_unstopped(job, monkeypatch):
