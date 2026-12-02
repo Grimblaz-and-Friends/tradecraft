@@ -112,10 +112,17 @@ def run_checks(root: Path, python: Path, action: str, extra: list[str]) -> int:
     with tempfile.TemporaryDirectory(prefix="tradecraft-pytest-", dir=scratch) as base:
         env = os.environ.copy()
         env["PYTEST_DEBUG_TEMPROOT"] = base
-        return subprocess.run(
+        result = subprocess.run(
             [str(python), "-m", "pytest", *CHECKER, *(extra or [
                 "tools/tests", "skills", "lib/tests", "-q", "-n", "auto", "--dist", "loadfile",
             ])],
+            cwd=root, env=env,
+        ).returncode
+        if result or extra:
+            return result
+        # Design: tools/holder_pane/README.md#builder-view
+        return subprocess.run(
+            [str(python), "-m", "pytest", *CHECKER", "tools/holder_pane/builder_view_tests", "-q"],
             cwd=root, env=env,
         ).returncode
 
