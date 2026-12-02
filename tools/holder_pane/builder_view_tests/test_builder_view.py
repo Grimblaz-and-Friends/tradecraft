@@ -150,7 +150,7 @@ def test_finds_the_holder_from_records_and_shows_when_builder_ends(store, monkey
     assert store.read()["strip"]["change"] == "#1042"
     idle = pane.view({"session_id": "someone else"}, store.home, NOW)
     assert idle["message"] == pane.NO_BUILDER and entries(idle) == []
-    # The brief bounds the owner-visible lag without making the test wait for it.
+    # Reading the interval directly checks the documented lag bound without a real-time wait.
     assert store.read()["poll_seconds"] == pane.LIVE_POLL_SECONDS <= 10
     store.start(completed=True)
     ended = store.read()

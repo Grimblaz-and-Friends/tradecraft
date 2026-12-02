@@ -60,6 +60,7 @@ function refresh($: Engine, state: RefreshState, reopen = false) {
     const view = await readCore($, request)
     await update($, readFailed, () => !view || view.log_unavailable === true)
     if (view) {
+      // A failed log read can lose step activity, but completion still comes from the run record.
       const shown = view.log_unavailable && old && old.dispatch === view.dispatch
         ? { ...view, window: old.window, strip: view.running ? old.strip : view.strip }
         : view

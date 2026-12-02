@@ -17,7 +17,7 @@ import sys
 import tempfile
 
 LIVE_POLL_SECONDS = 5
-# Idle answers carry the cadence even when the shim can wait for a holder event.
+# An idle answer offers a slower cadence for callers that poll without holder events.
 IDLE_POLL_SECONDS = 60
 DRAW_BUDGET = 72_000
 CHECK_BUDGET = 12_000

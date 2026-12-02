@@ -2,6 +2,7 @@
 """Install or uninstall the lab-only holder and builder panes at local scope.
 
 Design: tools/holder_pane/README.md#install
+Design: tools/holder_pane/README.md#a-holder-worktree-created-before-the-install
 Design: tools/holder_pane/README.md#uninstall
 
 Lab tooling (#888). Every Claude Code CLI call this makes carries

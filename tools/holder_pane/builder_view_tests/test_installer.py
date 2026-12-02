@@ -1,4 +1,9 @@
-"""Installer proof through a fake CLI. Design: tools/holder_pane/README.md#uninstall."""
+"""Installer proof through a fake CLI.
+
+Design: tools/holder_pane/README.md#install
+Design: tools/holder_pane/README.md#a-holder-worktree-created-before-the-install
+Design: tools/holder_pane/README.md#uninstall
+"""
 import json
 from pathlib import Path
 from subprocess import CompletedProcess
