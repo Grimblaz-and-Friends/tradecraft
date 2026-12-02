@@ -28,6 +28,7 @@ import uuid
 import brief as brief_rows
 import builder_wait
 import check_in
+import codex_log
 from brief import LANES, review_lane
 from source_claims import (
     attribute_error,
@@ -6685,6 +6686,8 @@ BUILDER_MODE_REASONS = frozenset({
     "builder-live", "builder-stopped", "cannot-launch", "ready-record-not-at-head",
     # A builder stopped by its lease, lapsed or ended by its holder, and one that stopped at the change's Shape.
     "lease-lapsed", "lease-ended", "shape-stop",
+    # A Codex builder whose turn a request from Codex's stream ended.
+    "launcher-reached-request",
     "builder-returned-without-pull-request", "base-moved-after-ready", "base-synchronization-unavailable",
     "ready-reported", "owed-at-ready", "launch-findings-unaccounted",
     "declared-floor-blocked", "declared-floor-stalled", "declared-floor-unverifiable", "latest-check-run-pending",
@@ -7077,6 +7080,17 @@ def _lease_stop(state: WorkState) -> tuple[str, str | None] | None:
     return None
 
 
+def _launcher_reached_request(state: WorkState) -> str | None:
+    """The request Codex's stream sent the launcher, which ended the term's last builder launch's turn, or None.
+
+    The launcher answers such a request for nobody and fails the turn, so the builder stopped on its own; the
+    holder meets it as any builder's own stop. Design: lib/DESIGN.md#a-codex-builder
+    """
+    stretches = _term_stretch_rows(state)
+    method = ((stretches[-1][3] or {}) if stretches else {}).get("launcher_reached_request")
+    return method if isinstance(method, str) and method.strip() else None
+
+
 def _term_stretch_rows(state: WorkState) -> list[tuple]:
     term, _lane = _affirmed_review(state)
     return lifecycle.launch_bundles(state.record_root or records.default_record_root(),
@@ -7165,6 +7179,14 @@ def _builder_route_decision(state: WorkState, *, as_ended: bool = False) -> Deci
     # launch is read as the last one's, since the reading names one only to tell two launches apart.
     if stopped and reading.get("from_last_launch", True):
         return stopped_record()
+    reached = _launcher_reached_request(state)
+    if reached is not None and not (reading.get("status") == "ready" and reading.get("from_last_launch")):
+        # Said as the builder's own stop, so no holder reads it as a stop that waits on anyone's word.
+        return Decision("stretch-stopped", False, None, "launcher-reached-request", json.dumps(
+            {"record": reading.get("record"), **({"stop": stop} if stopped else {}), "request": reached,
+             "detail": f"the builder's turn ended on its own: Codex's stream sent the launcher a request, {reached}, "
+                       "that the launcher answers for no one, so the turn failed",
+             "way_on": HOLDER_RESTART_WAY}, ensure_ascii=True), status="holder-owned")
     # A lapse outranks an earlier launch's ready record: the builder that ran last is the one that stopped.
     if stopped_by_lease is not None and not (reading.get("status") == "ready" and reading.get("from_last_launch")):
         return lease_stopped(*stopped_by_lease)
@@ -12260,6 +12282,13 @@ def _builder_identity(args: argparse.Namespace) -> dict | None:
         return {"role": "builder", "dispatch_id": launch["dispatch_id"], "session_id": session,
                 "identity": "declared", "root": launch.get("root"), "request": launch.get("request"),
                 "work": launch.get("work")}
+    if launch.get("vendor") == "codex":
+        # Codex gives its commands no session variable, and one they carry is the holder's, inherited through the
+        # launcher; the tree and the pointer are the proof, so no session is compared. lib/DESIGN.md#a-codex-builder
+        return {"role": "builder", "dispatch_id": launch["dispatch_id"], "session_id": launch.get("session_id"),
+                "identity": "declared", "vendor": "codex", "session_compared": False,
+                "session_not_compared_reason": launch_tree.SESSION_NOT_COMPARED, "root": launch.get("root"),
+                "request": launch.get("request"), "work": launch.get("work")}
     session = os.environ.get("CLAUDE_CODE_SESSION_ID") or None
     if session and session != launch.get("session_id"):
         raise BuilderRefused("builder-identity-unproved", f"this session {session} is not the launch's "
@@ -13274,6 +13303,13 @@ def _head_contains(state: WorkState) -> tuple[Callable[[str], bool | None], dict
     return reachable, errors
 
 
+def _launch_log_form(run_path: Path) -> str | None:
+    """The form the launch's last attempt wrote its log in, as its run record names it."""
+    attempts = [attempt for attempt in (_json_object(run_path) or {}).get("attempts") or ()
+                if isinstance(attempt, dict)]
+    return attempts[-1].get("source_format") if attempts else None
+
+
 def _readiness_vendor_model(payload: dict, request: dict, run_path: Path | None) -> dict[str, object]:
     """The vendor and model that built, observed in the builder's own log where it can be read, else declared."""
     builder = payload.get("builder") or {}
@@ -13297,7 +13333,15 @@ def _readiness_vendor_model(payload: dict, request: dict, run_path: Path | None)
             raw = stdout.read_bytes() if stdout is not None and stdout.exists() else None
         except OSError as exc:
             raw, reason = None, f"the launch's log could not be read: {exc}"
-        if raw is not None:
+        if raw is not None and vendor == "codex" and _launch_log_form(run_path) == codex_log.FORM:
+            # A launched Codex builder's log is the app-server's stream, read in its own form; one naming no model
+            # leaves the declared pair. Design: lib/DESIGN.md#a-codex-builder
+            model = codex_log.read(raw).model
+            if model:
+                observed = {"vendor": vendor, "model": model, "models": [model]}
+            else:
+                log, reason = "unreadable", "the launch's Codex stream names no model"
+        elif raw is not None:
             models = records.runtime_evidence(str(vendor), raw, "fresh").get("reported_models") or []
             if models:
                 observed = {"vendor": vendor, "model": models[0] if len(models) == 1 else None, "models": models}
@@ -13944,7 +13988,8 @@ def _handoff_block(state: WorkState, args: argparse.Namespace, composed: bytes, 
 
 
 def _handoff_launch_plan(state: WorkState, by_hand: str | None, *, safe: bool = False) -> dict[str, object]:
-    """The builder's vendor, model and effort, each with its source, and who starts it; Codex is by hand.
+    """The builder's vendor, model and effort, each with its source, and who starts it: the launcher for either
+    vendor, the owner only by ``--by-hand``. Design: lib/DESIGN.md#a-codex-builder
 
     With ``safe``, a plan that can't be read is reported with its reason instead of refused.
     """
@@ -13968,7 +14013,7 @@ def _handoff_launch_plan(state: WorkState, by_hand: str | None, *, safe: bool = 
     except (OSError, ValueError, KeyError, WorkError) as exc:
         if vendor == "codex" and not safe:
             raise WorkError(f"the Codex builder's model could not be resolved: {exc}") from exc
-    return {"started_by": "hand" if vendor == "codex" else "launch", "vendor": vendor, "model": str(model),
+    return {"started_by": "launch", "vendor": vendor, "model": str(model),
             "effort": effort, "sources": {"vendor": vendor_source, "model": model_source, "effort": effort_source}}
 
 
@@ -14177,8 +14222,8 @@ def _execute_handoff_held(state: WorkState, args: argparse.Namespace, holder_roo
     limit = args.timeout_seconds if args.timeout_seconds is not None else DEFAULT_STRETCH_TIMEOUT_SECONDS
     vendor, model, by_hand = _handoff_vendor(state, args)
     if not by_hand:
-        # Refused by the builder's resolved mode, before any tree is made: a Codex builder is started by hand
-        # and keeps its limit, as a --by-hand one does.
+        # Refused by the builder's resolved mode, before any tree is made: a launched builder of either vendor is
+        # leased, and only a --by-hand one keeps its limit. Design: lib/DESIGN.md#a-codex-builder
         _refuse_fixed_limit(args, "handoff")
     supplied = None
     if args.dispatch is not None:
@@ -14292,12 +14337,15 @@ def _resume_handoff(state, args, store, holder_root, spent) -> int:
         session = None
     # A restart is leased like every launch the entrance makes, a pre-lease launch's included: the lease is its own.
     block = dict(_handed_block(request), resume_reason=args.resume_reason, resume_of=request.get("dispatch_id"))
+    # The builder resumes on the vendor its last launch ran, and a Codex one on the thread that launch observed.
+    vendor = (request.get("requested") or {}).get("vendor")
     if session and _session_shaped(session, request):
         return _launch_stretch(state, args, store, Path(root), branch, block, continuation,
-                               args.holder_session_id.strip(), resume=session)
+                               args.holder_session_id.strip(), resume=session, vendor=vendor)
     if work_recovery.restartable(request, run):
-        # The launch left no session to resume; the recovery route restarts it fresh with the reason, composed
-        # from what its handoff carried, since a resume's own flags name none of it.
+        # The launch left no session to resume, a Codex one dead before its thread started included; the recovery
+        # route restarts it fresh with the reason, composed from what its handoff carried, since a resume's own
+        # flags name none of it. Design: lib/DESIGN.md#a-codex-builder
         composed = compose_handoff_for(
             state, branch=branch, holder_root=handed.get("holder_root") or holder_root,
             plugin_root=handed.get("plugin_root") or Path(__file__).resolve().parent.parent,
@@ -14306,18 +14354,20 @@ def _resume_handoff(state, args, store, holder_root, spent) -> int:
             staged=handed.get("staged"))
         block.update(recovery_restart_reason=args.resume_reason, recovery_restart_bundle=path)
         return _launch_stretch(state, args, store, Path(root), branch, block, composed,
-                               args.holder_session_id.strip())
+                               args.holder_session_id.strip(), vendor=vendor)
     raise HandoffRefused("stretch-not-resumable", f"run handoff --resume-reason: the stopped stretch {path} "
                          "has no session to resume and is not one the recovery route restarts")
 
 
 def _launch_stretch(state, args, store, implementation_root, branch, block, text, holder_identity,
-                    *, resume: str | None = None, after: Callable[[str], dict] | None = None) -> int:
+                    *, resume: str | None = None, after: Callable[[str], dict] | None = None,
+                    vendor: str | None = None) -> int:
     """Start the stretch launcher detached and return once its request record and pointer exist.
 
     Every launch runs under its own lease, written into its block, which the launcher enforces and the holder
     renews. AFTER, given the new dispatch id, returns what it adds to the report; one carrying ``error`` fails
-    the run. Design: lib/DESIGN.md#the-builder-route
+    the run. VENDOR is the resumed launch's own; a fresh handoff takes its plan's. Design:
+    lib/DESIGN.md#the-builder-route and lib/DESIGN.md#a-codex-builder
     """
     work = f"{state.repo}#{state.issue_number}"
     block = {**{key: value for key, value in block.items() if key not in ("timeout_seconds", "override_reason")},
@@ -14335,6 +14385,9 @@ def _launch_stretch(state, args, store, implementation_root, branch, block, text
     metadata.write_bytes(records.json_bytes(lifecycle_fields))
     exit_file, out, err = bundle / "launcher.exit", bundle / "launcher.out", bundle / "launcher.err"
     plan = getattr(args, "handoff_plan", None) or {}
+    vendor = vendor or plan.get("vendor") or "claude"
+    # The launcher is given only the executable of the vendor it launches, as the holder named it.
+    executable = getattr(args, vendor, None) if vendor in ("claude", "codex") else None
     command = [*_stretch_launcher(), "--dispatch", str(dispatch), "--root", str(implementation_root),
                "--work", work, "--stage", "stretch",
                # The launch spends what the preview and the decision showed, so its record names the source of
@@ -14343,12 +14396,12 @@ def _launch_stretch(state, args, store, implementation_root, branch, block, text
                *(arg for key in ("model", "effort") if plan.get(key)
                  for arg in (f"--{key}", str(plan[key]), f"--{key}-source", plan["sources"][key])),
                "--settings-scope", "implementer", "--lease-seconds", f"{block['lease']['seconds']:g}",
-               "--vendor", "claude",
+               "--vendor", vendor,
                "--holder-session-id", holder_identity, "--lineage-branch", branch, "--output", str(output),
                "--lifecycle-input", str(metadata),
                # The launcher's sentence names the pull request as the composed one does, or it refuses the text.
                *(["--lineage-pull-request", str(state.pr["number"])] if (state.pr or {}).get("number") else []),
-               *(["--claude", str(args.claude)] if args.claude is not None else []),
+               *([f"--{vendor}", str(executable)] if executable is not None else []),
                *(["--resume", resume] if resume else [])]
     deadline = lifecycle.current_deadline()
     if deadline is not None:
@@ -14526,7 +14579,8 @@ def _resume_ready_builder(state: WorkState, args: argparse.Namespace, text: byte
         raise RouteRefused("builder-not-resumable", f"run {args.stage}: the stretch {request.get('dispatch_id')} "
                            "left no session to resume")
     return _launch_stretch(state, args, store, Path(request["root"]), request.get("lineage_branch"), block, text,
-                           holder, resume=session, after=after)
+                           holder, resume=session, after=after,
+                           vendor=(request.get("requested") or {}).get("vendor"))
 
 
 def _execute_send_back(state: WorkState, args: argparse.Namespace, github) -> int:
@@ -14755,6 +14809,13 @@ def _reviewers_read_report(state: WorkState, transport: GitHubREST | None,
         other_reviewer_heads=reviewers_read.other_heads(ready, reviews))
 
 
+def _codex_reviewer_launches(stretches: list[tuple]) -> list[dict]:
+    """Each stretch launch as the release report reads Codex's reviewer over it, from its request and run record."""
+    return [{"dispatch": request.get("dispatch_id"), "vendor": (request.get("requested") or {}).get("vendor"),
+             "started_by": request.get("started_by"), "reviewer_decisions": (run or {}).get("reviewer_decisions")}
+            for _order, _path, request, run in stretches]
+
+
 def _builder_route_report(state: WorkState, rules: dict[str, object] | None = None,
                           order: dict | None = None) -> dict:
     """The release report's ``builder_route`` from what the entrance holds; what it doesn't read is None,
@@ -14884,6 +14945,7 @@ def _builder_route_report(state: WorkState, rules: dict[str, object] | None = No
         owed_at_ready=_owed_at_ready(state, chain_entry, use_owed), holder_quiet=quiet,
         holder_after_ready=after_ready, reviewer_declines=_reviewer_declines(state),
         stretch_seconds=_stretch_seconds(stretches), check_ins=check_ins,
+        codex_reviewer=route_report.codex_reviewer(_codex_reviewer_launches(stretches)),
         lane=route_report.MECHANICAL_LANE if _lane == ("ordinary", "mechanical") else None,
         send_back={"count": len(_send_back_launches(state)), "marker": marks[-1].source_id if marks else None,
                    "second_ready_head": max(later, key=_source_order).attributes["head"] if later else None},
@@ -15106,7 +15168,9 @@ def _check_in_command(state: WorkState, args: argparse.Namespace) -> int:
                "last_steps": [step.text() for step in (launch.log.steps[-check_in.LAST_STEPS:]
                                                         if launch.log else [])],
                "progress": _progress_since(state, launch, checks.get("check_reports")),
-               "running": running_step, **values}
+               "running": running_step,
+               # A Codex builder's reviewer decisions since its launch began; None for a Claude builder's log.
+               "reviewer": builder_wait.reviewer_line(launch), **values}
     text = check_in.compose(builder, found, floor, named)
     lease.append(record, check_in.row(now, builder, args.instalment, text, named, floor))
     sys.stdout.write(text)

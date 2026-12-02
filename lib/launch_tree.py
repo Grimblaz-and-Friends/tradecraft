@@ -33,6 +33,8 @@ DISPATCH_ID = re.compile(r"[0-9a-f]{32}")
 JOB_OBJECT_QUERY = 0x0004
 ERROR_FILE_NOT_FOUND = 2
 HAND_RAN_UNDER = "its instructions alone, with no launch block"
+SESSION_NOT_COMPARED = ("a Codex builder's commands carry no session of their own, so the launch's tree and "
+                        "pointer prove the call and no session is compared")
 
 
 class TreeUnknown(OSError):
@@ -72,18 +74,32 @@ def pointer_directory(store: Path) -> Path:
 
 
 def write_pointer(store: Path, *, dispatch_id: str, work: str, request: Path, run: Path,
-                  session_id: str | None, launcher: dict, root: Path) -> Path:
-    """Record a stretch launch where the tree check reads it, so no check walks the whole store."""
+                  session_id: str | None, launcher: dict, root: Path, vendor: str = "claude") -> Path:
+    """Record a stretch launch where the tree check reads it, so no check walks the whole store.
+
+    A Codex launch's session is the thread Codex names once it starts, so its pointer is written with none and
+    the launcher adds it with ``name_session``. Design: lib/DESIGN.md#a-codex-builder
+    """
     directory = pointer_directory(store)
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{dispatch_id}.json"
-    staged = path.with_suffix(".tmp")
-    staged.write_bytes(json.dumps({
-        "schema_version": 1, "dispatch_id": dispatch_id, "work": work, "request": str(request),
-        "run": str(run), "session_id": session_id, "launcher_process": launcher,
-        "root": str(root)}, indent=2).encode("utf-8"))
-    staged.replace(path)
+    _write(path, {"schema_version": 1, "dispatch_id": dispatch_id, "work": work, "request": str(request),
+                  "run": str(run), "session_id": session_id, "launcher_process": launcher,
+                  "root": str(root), "vendor": vendor})
     return path
+
+
+def _write(path: Path, value: dict) -> None:
+    staged = path.with_suffix(".tmp")
+    staged.write_bytes(json.dumps(value, indent=2).encode("utf-8"))
+    staged.replace(path)
+
+
+def name_session(path: Path, session_id: str) -> None:
+    """Add the session a Codex launch's thread started as to its pointer, which was written before it existed."""
+    value = json.loads(Path(path).read_bytes())
+    value["session_id"] = session_id
+    _write(Path(path), value)
 
 
 def write_hand_record(store: Path, *, work: str, vendor: str, model: str, handoff: dict,
@@ -362,6 +378,13 @@ def attribution(store: Path, *, dispatch: str | None = None, session: str | None
         launched_by: dict[str, object] = {"role": "builder", "dispatch_id": launch["dispatch_id"],
                                           "session_id": own_session, "started_by": "hand",
                                           "identity": "declared"}
+    elif launch.get("vendor") == "codex":
+        # Codex gives its commands no session variable, and the one they may carry is the holder's, inherited
+        # through the launcher; the tree and the pointer are the proof. Design: lib/DESIGN.md#a-codex-builder
+        own_session = launch.get("session_id")
+        launched_by = {"role": "builder", "dispatch_id": launch["dispatch_id"], "session_id": own_session,
+                       "identity": "declared", "vendor": "codex", "session_compared": False,
+                       "session_not_compared_reason": SESSION_NOT_COMPARED}
     else:
         own_session = launch.get("session_id")
         present = os.environ.get("CLAUDE_CODE_SESSION_ID") or None

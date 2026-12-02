@@ -44,7 +44,9 @@ def _short(head) -> str:
 
 
 def _cut(text: str, limit: int = NAMED_LIMIT) -> str:
-    return text if len(text) <= limit else text[:limit - 3] + "..."
+    # Counted in UTF-8 bytes, as the reading's limit is, so a line of wide characters stays within its share.
+    data = text.encode("utf-8")
+    return text if len(data) <= limit else data[:limit - 3].decode("utf-8", "ignore") + "..."
 
 
 def _group(report: dict) -> tuple:
@@ -245,7 +247,8 @@ def compose(builder: dict, found: list[dict], floor: str, named: list[str]) -> s
 
     BUILDER holds the dispatch, its wall and awake running time, renewals, awake time left, quiet time and last
     steps, read once from the launch's records, `ended`, how the launch ended where it has, and `running`, its own
-    step that has not returned.
+    step that has not returned. A Codex builder's also holds `reviewer`, the line on its own reviewer's approvals
+    and declines (lib/DESIGN.md#a-codex-builder).
     """
     ended = builder.get("ended")
     timing = ("stopped, so no lease is left to renew" if ended and builder.get("lease_seconds") else
@@ -267,7 +270,9 @@ def compose(builder: dict, found: list[dict], floor: str, named: list[str]) -> s
               if isinstance(builder.get("progress"), dict) else []),
             _cut("last steps: " + ("; ".join(builder.get("last_steps") or []) or "none read"), 3 * NAMED_LIMIT),
             # The builder's own step while it has not returned, so a long check reads as working.
-            *([_running_line(builder["running"])] if isinstance(builder.get("running"), dict) else [])]
+            *([_running_line(builder["running"])] if isinstance(builder.get("running"), dict) else []),
+            # Cut as the steps line is, since a decline names its command and the head is never cut.
+            *([_cut(builder["reviewer"], 3 * NAMED_LIMIT)] if builder.get("reviewer") else [])]
     floor_line = (f"floor at head {_short(builder.get('head'))}: {floor}" if builder.get("head") else
                   f"floor: no pull request head to read yet: {floor}")
     body = []

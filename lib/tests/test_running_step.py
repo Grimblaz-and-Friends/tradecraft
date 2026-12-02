@@ -148,3 +148,22 @@ def test_the_use_fixtures_three_readings_show_a_long_check_a_stuck_command_and_a
     assert "names: nothing" in texts["inside-a-long-check"]
     assert "names: stuck-step: Bash: Run the whole suite has run 2h25m" in texts["past-the-lease-in-a-command"]
     assert "running:" not in texts["last-step-returned"] and "names: nothing" in texts["last-step-returned"]
+
+
+def test_a_codex_builders_running_check_is_read_as_a_check_with_no_command_timeout(tmp_path):
+    """A Codex log names the command and no timeout, so its check is recognised and never named stuck inside it."""
+    begun = int(T0.timestamp() * 1000)
+    log = tmp_path / "codex.jsonl"
+    log.write_text("".join(json.dumps(record) + "\n" for record in (
+        {"id": 1, "result": {"userAgent": "fixture"}},
+        {"method": "item/started", "params": {"emittedAtMs": begun, "item": {
+            "id": "call_1", "type": "commandExecution", "command": CHECK, "cwd": "C:/tree"}}})), encoding="utf-8")
+    reading = builder_wait.Launch({"request": "", "run": ""})
+    reading.request = {"launched_at": stamp(T0), "handoff": {"lease": lease.block(LEASE)}}
+    reading.log = builder_wait.Log(log, "codex-app-server-v2")
+    reading.log.read()
+    running = builder_wait.running(reading, T0 + timedelta(hours=5))
+    assert running["check"]["stage"] == "use" and running["timeout_seconds"] is None
+    text, named = compose(running)
+    assert "the check run use, for 5h00m; its own limit 8h00m, latest return 8h16m; no command timeout read" in text
+    assert named == []

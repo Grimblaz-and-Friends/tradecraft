@@ -35,6 +35,11 @@ if native:
         session = scenario["native_session"]
     def emit(value):
         print(json.dumps(value), flush=True)
+
+    def notify(method, **params):
+        # A notification of the native form carries the time it was emitted.
+        emit({"method": method, "params": {"threadId": session, "turnId": turn, **params},
+              "emittedAtMs": int(time.time() * 1000)})
     for line in sys.stdin.buffer:
         request = json.loads(line)
         requests.append(request)
@@ -129,6 +134,22 @@ if scenario.get("author_writes"):
 if scenario.get("capture_path"):
     Path(scenario["capture_path"]).write_bytes(json.dumps(capture).encode())
 Path(f"seen-{vendor}.json").write_bytes(json.dumps(capture).encode())
+if native and "native_stdout" not in scenario:
+    # A builder's steps in the shapes a real turn emits: each command begun and ended, with Codex's reviewer
+    # judging a step its sandbox refused, and a write where the scenario names one.
+    for number, step in enumerate(scenario.get("steps", []), 1):
+        item = {"id": f"call_{number}", "type": "commandExecution", "command": step["command"],
+                "cwd": str(Path.cwd()), "status": "inProgress"}
+        notify("item/started", item=item)
+        if step.get("review"):
+            notify("item/autoApprovalReview/started", targetItemId=item["id"])
+            notify("item/autoApprovalReview/completed", targetItemId=item["id"], command=step["command"],
+                   review={"status": step["review"], "riskLevel": "medium", "rationale": "fixture"})
+        if step.get("write") and step.get("review") != "declined":
+            Path(step["write"]).parent.mkdir(parents=True, exist_ok=True)
+            Path(step["write"]).write_bytes(b"written by the stand-in Codex\n")
+        notify("item/completed", item={**item, "status": "completed", "aggregatedOutput": "",
+                                       "exitCode": 1 if step.get("review") == "declined" else 0})
 if scenario.get("sleep"):
     time.sleep(scenario["sleep"])
 message = scenario.get("message", "would not\nA concrete problem in the submitted artifact.")
@@ -137,8 +158,6 @@ if vendor == "codex":
         if "native_stdout" in scenario:
             sys.stdout.buffer.write(scenario["native_stdout"].encode("utf-8"))
         else:
-            def notify(method, **params):
-                emit({"method": method, "params": {"threadId": session, "turnId": turn, **params}})
             for event in old_events:
                 if event.get("type") == "error":
                     notify("error", error=event)

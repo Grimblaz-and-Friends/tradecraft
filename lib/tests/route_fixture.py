@@ -7,7 +7,8 @@ decision's report as the entrance prints it, then any composed text the scenario
 Each run makes its own temporary home, record store and temporary folder and removes them after:
 no real home or store is read or written, no socket may connect, and no `gh` runs, because the
 entrance's GitHub is an in-process stand-in serving the scenario's issue records. Every launch
-record is written by the launchers' own writers, so the state is the shape they write.
+record is written by the launchers' own writers, so the state is the shape they write. `codex-builder` alone
+keeps the world it makes until its `remove`, for a holder's commands run in it one at a time.
 """
 from __future__ import annotations
 
@@ -106,6 +107,8 @@ SCENARIOS = {
     "relay-answered": "the fix pushed, the floor passing again, the thread answered and resolved",
     "reviewers-read": "ready reported after a fix that followed the reviewed head, then the release report's "
                       "reviewers_read",
+    "codex-builder": "a world kept until removed: a settled change on a machine whose builder is Codex, with the "
+                     "tests' stand-in as Codex, and the holder's commands for it printed",
 }
 WATCHED = {"watch-ready": "ready", "watch-stopped": "stopped", "watch-limit": "limit", "watch-crash": "crash",
            "watch-replay": "ready"}
@@ -119,15 +122,18 @@ def _refused_connection(*_args, **_kwargs):
     raise OSError("route_fixture: no network; the fixture's GitHub is in-process")
 
 
-def isolate(base: Path) -> None:
-    """Point this process's home, temporary folder and Git at ``base`` before any practice module loads."""
+def isolate(base: Path, *, vendor: str | None = "claude") -> None:
+    """Point this process's home, temporary folder and Git at ``base`` before any practice module loads.
+
+    A ``codex-builder`` world is isolated again by each command run in it, so what exists is kept.
+    """
     home, temp = base / "home", base / "temp"
-    home.mkdir()
-    temp.mkdir()
+    (home / ".tradecraft").mkdir(parents=True, exist_ok=True)
+    temp.mkdir(exist_ok=True)
     # The machine's builder is Claude, as every stand-in launch record is, so the decision's launch plan names the
-    # launched builder whose handoff the `handoff` scenario prints; with no machine file it would be Codex, by hand.
-    (home / ".tradecraft").mkdir()
-    (home / ".tradecraft" / "implementer-vendor").write_bytes(b"claude")
+    # launched builder whose handoff the `handoff` scenario prints; with no machine file it is Codex.
+    if vendor is not None:
+        (home / ".tradecraft" / "implementer-vendor").write_bytes(vendor.encode("ascii"))
     os.environ["HOME"] = os.environ["USERPROFILE"] = str(home)
     for name in ("TMPDIR", "TEMP", "TMP"):
         os.environ[name] = str(temp)
@@ -157,8 +163,11 @@ class Fixture:
         self.base = base
         self.store = records.default_record_root()
         self.holder = base / "holder"
-        (self.holder / ".github").mkdir(parents=True)
-        (self.holder / ".github" / "change-proof.json").write_text(json.dumps(RULES), encoding="utf-8")
+        (self.holder / ".github").mkdir(parents=True, exist_ok=True)
+        policy = self.holder / ".github" / "change-proof.json"
+        if not policy.is_file() or policy.read_text(encoding="utf-8") != json.dumps(RULES):
+            # Written once: each command run in a codex-builder world reads the same file, which a launch compares.
+            policy.write_text(json.dumps(RULES), encoding="utf-8")
         self.comments = []
         self.pr = None
         self.synchronization = None
@@ -393,8 +402,8 @@ class Fixture:
 
     # --- the entrance ---------------------------------------------------------------------------------
 
-    def decision(self, state) -> int:
-        """The read-only decision as `work.py --repo --issue --root` prints it, over this scenario's state."""
+    def serve(self, state) -> None:
+        """Serve STATE as the entrance's GitHub and policy reads in this process, and nothing beyond it."""
         work = self.work
 
         class FixtureGitHub:
@@ -405,6 +414,11 @@ class Fixture:
 
         work.GitHubREST = FixtureGitHub
         work._read_policy_state = lambda *_args, **_kwargs: state
+
+    def decision(self, state) -> int:
+        """The read-only decision as `work.py --repo --issue --root` prints it, over this scenario's state."""
+        work = self.work
+        self.serve(state)
         if self.cold_reading_clean:
             # The stand-in builder's cold reading stands clear, since no reader ran; so does reach where the fixture
             # keeps no Git history to read it by.
@@ -846,6 +860,137 @@ def scenario(name: str, fixture: Fixture) -> int:
     raise ValueError(f"unknown scenario: {name}")
 
 
+# The tests' stand-in Codex as a builder: three steps, one its reviewer approves and one it declines, then a long
+# quiet step, so a holder can watch it, check in and stop it before it ends on its own.
+CODEX_STEPS = [{"command": "python -B -m pytest -q job", "write": "job/notes.md"},
+               {"command": "gh pr create --draft --fill", "review": "approved"},
+               {"command": "gh pr merge --auto", "review": "declined"}]
+CODEX_QUIET_SECONDS = 3600
+CODEX_LAUNCHER = r'''
+import sys
+sys.path.insert(0, {lib!r})
+import dispatch_implementer as implementer
+import preflight
+# The launcher's own code, with the tests' stand-in as the Codex it starts and its discovery answered in place.
+implementer.resolve_command = lambda *_a, **_k: [sys.executable, "-B", {stand_in!r}, "codex", {scenario!r}]
+implementer.records.runtime_version = lambda *_a: "codex stand-in"
+implementer.policy.discover = lambda *_a, **_k: []
+implementer.native_codex.read_config = lambda *_a, **_k: {{}}
+raise SystemExit(implementer.main(sys.argv[1:], started=preflight.process_started()))
+'''
+
+
+def codex_builder(world: Path | None, words: list[str]) -> int:
+    """Make a world for a Codex machine's holder, or run one entrance command in a world already made.
+
+    Unlike the other scenarios, the world stays until its `remove`, because a holder's commands are run one at a
+    time, each its own process; each isolates itself in the world again, so its home, store and checkouts are
+    the world's. The issue is served in-process, as for every scenario, and the launcher the handoff starts is
+    the real one with the tests' stand-in Codex.
+    """
+    global LIB
+    if world is None:
+        if words:
+            raise SystemExit("route_fixture: codex-builder takes further words only with --world")
+        base = Path(tempfile.mkdtemp(prefix="rf-codex-", dir=LIB.parent.parent)).resolve()
+        isolate(base, vendor=None)
+        LIB = _plugin_lib(base)
+        fixture = Fixture(base)
+        _codex_world(fixture)
+        (base / "world.json").write_text(json.dumps({"lib": str(LIB)}), encoding="utf-8")
+        here = Path(__file__).resolve()
+        command = f"python -B {shlex.quote(str(here))} codex-builder --world {shlex.quote(str(base))}"
+        sys.stdout.write(
+            f"A world for a holder on a machine whose builder is Codex: {base}\n"
+            f"Its home has no ~/.tradecraft/implementer-vendor, so the machine's builder is Codex; Codex is the "
+            f"tests' stand-in, which takes three steps and then works quietly for {CODEX_QUIET_SECONDS // 60} "
+            "minutes. Its GitHub is served in-process: no socket connects and no gh runs.\n\n"
+            "Each command a holder runs is `work.py` with the words that follow its path, run here as\n"
+            f"  {command} WORDS...\n"
+            "with --repo, --issue and --root supplied for this world's change, and so is every command the "
+            "entrance prints for you to run next, such as the wait, the check-in and the lease's: take the words "
+            "after its `work.py` and give them here, never the printed command itself, which would read this "
+            "machine's own records rather than the world's. The read-only decision is the same with no words:\n"
+            f"  {command}\n"
+            f"Hand the change off with\n  {command} run handoff --holder-session-id {HOLDER_SESSION} "
+            f"--floor-command {shlex.quote(FLOOR)}\n"
+            f"The holder's session id here is {HOLDER_SESSION}. Remove the world when done with\n"
+            f"  {command} remove\n"
+            "which ends a builder still running first.\n")
+        return 0
+    base = world.resolve()
+    LIB = Path(json.loads((base / "world.json").read_bytes())["lib"])
+    isolate(base, vendor=None)
+    if words == ["remove"]:
+        _end_world_launches()
+        _remove(base)
+        return 0
+    fixture = Fixture(base)
+    # The copy runs beside a stand-in manifest whose version no stage accepts, as for every scenario here.
+    fixture.work._version_refusal = lambda *_a: None
+    state = fixture.state()
+    if not words:
+        return fixture.decision(state)
+    work = fixture.work
+    fixture.serve(state)
+    work._capture_policy_snapshot = lambda *_a, **_k: None
+    if words[:2] == ["run", "handoff"]:
+        work._stretch_launcher = lambda: [sys.executable, "-B", str(base / "codex-launcher.py")]
+        words = [*words, "--codex", str(LIB / "tests" / "seat_cli.py")]
+    return work.main([*words, "--repo", REPO, "--issue", str(ISSUE), "--root", str(fixture.holder)])
+
+
+def _end_world_launches() -> None:
+    """End each launch still running in the world by its lease, as a holder would, and wait for it to stop."""
+    sys.path.insert(0, str(LIB))
+    import dispatch_record as records
+    import launch_tree
+    import lease
+    for pointer in launch_tree.live_launches(records.default_record_root()):
+        try:
+            lease.write(lease.path_for(pointer["request"]), "end", "the world is removed", HOLDER_SESSION)
+        except lease.LeaseError:
+            pass  # It stopped meanwhile.
+    end = time.monotonic() + 120
+    while launch_tree.live_launches(records.default_record_root()) and time.monotonic() < end:
+        time.sleep(1)
+
+
+def _codex_world(fixture: Fixture) -> None:
+    """The holder's checkout published to a bare remote, the stand-in's scenario, and the launcher that starts it."""
+    holder, base = fixture.holder, fixture.base
+    (holder / ".gitignore").write_text(".claude/worktrees/\n", encoding="utf-8")
+    (holder / "job").mkdir()
+    (holder / "job" / "job.md").write_text("run the job\n", encoding="utf-8")
+    remote = base / "remote.git"
+    for words in (["init", "-q"], ["add", "."], ["-c", "user.name=fixture", "-c", "user.email=fixture@invalid",
+                                                    "commit", "-qm", "fixture"]):
+        git(holder, *words)
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True, capture_output=True,
+                   stdin=subprocess.DEVNULL)
+    git(holder, "remote", "add", "origin", str(remote))
+    git(holder, "push", "-q", "--set-upstream", "origin", "HEAD")
+    scenario = base / "codex-scenario.json"
+    scenario.write_text(json.dumps({"codex": {
+        "steps": CODEX_STEPS, "sleep": CODEX_QUIET_SECONDS, "message": "Ready.",
+        "stdout": json.dumps({"type": "turn.completed", "usage": {"input_tokens": 20, "output_tokens": 10}})}}),
+        encoding="utf-8")
+    (base / "codex-launcher.py").write_text(CODEX_LAUNCHER.format(
+        lib=str(LIB), stand_in=str(LIB / "tests" / "seat_cli.py"), scenario=str(scenario)), encoding="utf-8")
+
+
+def _plugin_lib(base: Path) -> Path:
+    """The practice's lib this run uses: the tree's own, or a copy beside a stand-in manifest where the tree has none."""
+    if (LIB.parent / ".claude-plugin" / "plugin.json").is_file():
+        return LIB
+    # A tree of the practice's paths alone has no plugin manifest to read a version from, so the run works on a
+    # copy beside a stand-in one.
+    lib = shutil.copytree(LIB, base / "p" / "lib", ignore=shutil.ignore_patterns("__pycache__"))
+    (lib.parent / ".claude-plugin").mkdir()
+    (lib.parent / ".claude-plugin" / "plugin.json").write_text('{"version": "0.0.0"}', encoding="utf-8")
+    return lib
+
+
 def _remove(path: Path) -> None:
     """Remove what the run made, read-only Git objects included, which Windows won't delete as they are."""
     def writable(function, name, _error):
@@ -859,12 +1004,21 @@ def _remove(path: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     global LIB
-    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    # No abbreviations, since the words a codex-builder world passes on to the entrance are its own.
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0], allow_abbrev=False)
     parser.add_argument("scenario", nargs="?", choices=sorted(SCENARIOS))
     parser.add_argument("--list", action="store_true", help="print the scenario names, one per line")
     parser.add_argument("--mechanical", action="store_true",
                         help="with handoff or handoff-due: the change is on the ordinary / mechanical lane, no plan")
-    args = parser.parse_args(argv)
+    parser.add_argument("--world", type=Path, help="with codex-builder: run the entrance in the world it made")
+    # With codex-builder --world, the words left over are those given work.py after its path, less --repo, --issue
+    # and --root; none for the read-only decision; `remove` to remove the world.
+    args, words = parser.parse_known_args(argv)
+    args.words = words
+    if (args.world is not None or args.words) and args.scenario != "codex-builder":
+        parser.error("--world and further words apply to codex-builder")
+    if args.scenario == "codex-builder":
+        return codex_builder(args.world, args.words)
     if args.mechanical and args.scenario not in ("handoff", "handoff-due"):
         parser.error("--mechanical applies to handoff and handoff-due")
     if args.list or args.scenario is None:
@@ -874,12 +1028,7 @@ def main(argv: list[str] | None = None) -> int:
     base = Path(tempfile.mkdtemp(prefix="rf-", dir=LIB.parent.parent)).resolve()
     try:
         isolate(base)
-        if not (LIB.parent / ".claude-plugin" / "plugin.json").is_file():
-            # A tree of the practice's paths alone has no plugin manifest to read a version from, so the run
-            # works on a copy beside a stand-in one.
-            LIB = shutil.copytree(LIB, base / "p" / "lib", ignore=shutil.ignore_patterns("__pycache__"))
-            (LIB.parent / ".claude-plugin").mkdir()
-            (LIB.parent / ".claude-plugin" / "plugin.json").write_text('{"version": "0.0.0"}', encoding="utf-8")
+        LIB = _plugin_lib(base)
         fixture = Fixture(base, mechanical=args.mechanical)
         try:
             return scenario(args.scenario, fixture)
