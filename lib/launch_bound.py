@@ -27,6 +27,7 @@ import sys
 import tempfile
 import time
 
+import codex_log
 from holder_tree_guard import contains, path_key
 import launch_release
 import run_lifecycle as lifecycle
@@ -228,6 +229,12 @@ def file_tools_record(prepared: dict, settings_sha256: str) -> dict[str, object]
             "guard_self_test": "passed", "settings_sha256": settings_sha256,
             "worktree_tools": list(WORKTREE_TOOLS), "agent_dirs": config.get("agent_dirs") or [],
             "builtin_safe_types": dict(BUILTIN_SAFE_TYPES)}
+
+
+def codex_file_tools_record() -> dict[str, object]:
+    """A Codex builder's `file_tools`: the guard doesn't apply, and why. Design: lib/DESIGN.md#a-codex-builder"""
+    return {"applies": False, "reason": "Codex has no file tools the practice can hook; its sandbox bounds its "
+                                        "writes, and the comparison reports a change outside its tree"}
 
 
 def memory_record() -> dict[str, str]:
@@ -1161,6 +1168,14 @@ def read_run_record(path: Path, *, end: float | None = None) -> tuple[list[dict]
         else:
             skipped = 1
         _check(limit)
+    if events and codex_log.is_codex_record(events[0]):
+        # A Codex builder's record is its app-server stream; its steps name what it ran, as a Claude run's calls
+        # do. Design: lib/DESIGN.md#a-codex-builder
+        reader = codex_log.Reader()
+        for event in events:
+            reader.feed(event)
+            _check(limit)
+        return [step.call() for step in reader.steps], skipped
     calls = []
     for event in events:
         if event.get("type") == "assistant":
@@ -1253,6 +1268,10 @@ def named_targets(calls: list[dict], *, root: Path, copies: list[str], branches:
     limit = math.inf if end is None else end
     for call in calls:
         agent_bases = bases.setdefault(call["agent"], {root_text})
+        if isinstance(call.get("cwd"), str) and call["cwd"]:
+            # A Codex step names the folder it ran in, which a relative path in it is read from; it stays a base, as a
+            # folder a command changed to does, since a base only adds copies named and so held.
+            agent_bases.add(_normal_path(_normal_text(call["cwd"], home_text, windows)))
         for raw in call["strings"]:
             whole = _whole_arguments(raw)
             if branch_pattern is not None:
@@ -1372,6 +1391,16 @@ class Comparison:
         self.started = time.monotonic()
         self.before_at = now()
         self.before = snapshot(self.plan, seconds=seconds, own_output=self.own_output)
+
+    def own_pointer_rewritten(self) -> None:
+        """Take the own pointer's before-state again after the launcher itself rewrote it, so that write is no finding.
+
+        A Codex launch's pointer gains its thread's id only once the thread starts, after the first snapshot.
+        Design: lib/DESIGN.md#a-codex-builder
+        """
+        if self.before is not None:
+            planned = [item for item in self.plan if item["item"] == "own-pointer"]
+            self.before.update(snapshot(planned, seconds=COMPARING_SECONDS, own_output=self.own_output))
 
     def finish(self, seconds: float, *, record: Path | None = None) -> dict[str, object]:
         """The after-snapshot and comparison; a refs plan is never compared without its record.
