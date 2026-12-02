@@ -104,9 +104,8 @@ LEASE_NOTICE = ("You run under a lease of {seconds} seconds that your holder ren
                 "and a command still running then stops with you.\n")
 
 
-# The notice calls this figure a day; any other is named by its seconds alone.
 DAY_MS = 86_400_000
-# A worked figure in the notice: a long check a plan might name, eight hours.
+# A worked figure in the notice: a long check a plan might name.
 EXAMPLE_CHECK_SECONDS = 28800
 
 

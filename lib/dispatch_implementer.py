@@ -904,7 +904,7 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
     if (recorded_lease or {}).get("seconds") != getattr(args, "lease_seconds", None):
         # The lease the wait and the holder read is the record's, so the launcher enforces that one alone.
         raise ImplementerError("a stretch's --lease-seconds must be the lease its handoff record carries")
-    # Only a leased launch's ceiling is set apart from its time. Design: lib/DESIGN.md#the-builder-route
+    # A check may need longer than the lease, which still bounds the builder. Design: lib/DESIGN.md#the-builder-route
     command_seconds = recorded_lease["command_seconds"] if recorded_lease else None
     copy = metadata.get("artifact_copy")
     if args.stage == "artifact" and copy is None:

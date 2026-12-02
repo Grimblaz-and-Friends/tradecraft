@@ -177,8 +177,6 @@ def floor_state(evaluation: dict | None) -> str:
 
 
 def stuck(running: dict | None, lease_seconds) -> str | None:
-    """The builder's running step past its bound, or None: a check past its latest return, since the entrance stops
-    it at its limit, or another step past the lease, which nothing but a check should need."""
     if not running:
         return None
 

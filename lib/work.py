@@ -12805,11 +12805,8 @@ def _holding_launch_request(builder: dict) -> dict:
 
 def check_outlasts(latest_return_seconds: float, cap_seconds: float, ceiling_ms: int,
                    spent_seconds: float = 0.0) -> dict | None:
-    """None where the check fits, else the refusal's facts; SPENT_SECONDS is the run's time before the check's cap.
-
-    The shell would cut it only at the end of its whole run, with nothing posted.
-    Design: lib/DESIGN.md#the-builder-route
-    """
+    # The shell would cut a check past the ceiling only at its end, with nothing posted.
+    # Design: lib/DESIGN.md#the-builder-route
     limit = ceiling_ms / 1000
     if latest_return_seconds <= limit:
         return None
@@ -12817,11 +12814,8 @@ def check_outlasts(latest_return_seconds: float, cap_seconds: float, ceiling_ms:
             "longest_timeout_seconds": lifecycle.longest_limit(limit - spent_seconds - cap_seconds)}
 
 
-def _builder_command_ceiling(*, say: bool = False) -> int | None:
-    """The holding launch's recorded one-command limit in milliseconds, or None; with SAY, says it wasn't read.
-
-    A record that can't be read gives none, since the guard saves a wasted run and is no authority over the run.
-    """
+def _builder_command_ceiling_ms(*, say: bool = False) -> int | None:
+    # A record that can't be read gives none: the guard saves a wasted run and is no authority over it.
     builder = builder_mode()
     if builder is None:
         return None
@@ -12852,7 +12846,7 @@ def _outlasting_detail(stage: str, found: dict, ceiling: int, what: str) -> str:
 
 
 def _refuse_outlasting_check(args: argparse.Namespace, window: dict) -> None:
-    ceiling = _builder_command_ceiling(say=True)
+    ceiling = _builder_command_ceiling_ms(say=True)
     if ceiling is None:
         return
     cap = (window.get("preflight_cap") or {}).get("seconds") or 0.0
@@ -12863,8 +12857,7 @@ def _refuse_outlasting_check(args: argparse.Namespace, window: dict) -> None:
 
 
 def _later_reader_outlasts(deadline) -> str | None:
-    """The refusal of a later cold-reader launch past the ceiling, counted from the run's call, or None."""
-    ceiling = _builder_command_ceiling()
+    ceiling = _builder_command_ceiling_ms()
     opened = lifecycle.current_deadline()
     if ceiling is None or opened is None:
         return None
@@ -15247,7 +15240,7 @@ def _run_entry(
                                             declared=args.timeout_seconds is not None,
                                             cap=cap_seconds, cap_reason=cap_reason)
         # Design: lib/DESIGN.md#a-runs-window-and-the-entrances-cap
-        # The stage's first output names the latest time it can return, before any read.
+        # The stage's first output names the latest time it can return, before any read but a builder's limit.
         window = lifecycle.window_line(deadline)
         _refuse_outlasting_check(args, window)
         declaration = (cap_declaration.write(_records_home(None), f"{args.repo}#{args.issue}", args.stage,

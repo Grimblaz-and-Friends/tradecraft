@@ -383,7 +383,6 @@ def _flag(pattern: re.Pattern, invocation: str) -> float | None:
 
 
 def check_of(command: str | None) -> dict | None:
-    """The entrance's check a shell command runs, with its own limit and latest return, or None for any other."""
     found = CHECK.search(command or "")
     if found is None:
         return None
@@ -401,16 +400,14 @@ def _unfinished(log: Log, step: Step) -> bool:
 
 
 def running(launch: Launch, now: datetime) -> dict | None:
-    """The builder's own last step while it has not returned, past any helper's; None once it returned, or once
-    the launch completed or its launcher stopped, since a stopped builder's step isn't running."""
     log = launch.log
     last = next((step for step in reversed(log.steps) if not step.helper), None) if log else None
+    # A stopped builder's step isn't running, whatever its log last said.
     if last is None or not _unfinished(log, last) or launch.completed or launch.stopped():
         return None
     held = launch.run.get("lease") if isinstance(launch.run.get("lease"), dict) else {}
     awake, started = _number(held.get("awake_seconds_run")), launch.builder_started
-    # All standby since the start, before the step's too: the step's awake time is understated, never overstated,
-    # so a sleep never makes a working step stuck.
+    # Understated, never overstated, so a sleep never makes a working step stuck.
     standby = max(0.0, (now - started).total_seconds() - awake) if awake is not None and started else 0.0
 
     def ran(step: Step) -> dict:
