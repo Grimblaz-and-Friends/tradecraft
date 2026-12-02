@@ -680,7 +680,7 @@ def run_implementer(args: argparse.Namespace) -> int:
             raise ImplementerError("a leased stretch takes no --timeout-seconds: its lease bounds it")
         if not math.isfinite(leased) or leased <= 0:
             raise ImplementerError("--lease-seconds must be finite and positive")
-        # The lease's length is the allocation the builder's notice and command ceiling name.
+        # The lease's length is the builder's allocation; its command ceiling is the lease block's own figure.
         args.timeout_seconds = leased
     if args.timeout_seconds is None:
         args.timeout_seconds = (lifecycle.DEFAULT_BUILD_TIMEOUT_SECONDS if args.stage in ("build", STRETCH)
@@ -828,6 +828,9 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
     if (recorded_lease or {}).get("seconds") != getattr(args, "lease_seconds", None):
         # The lease the wait and the holder read is the record's, so the launcher enforces that one alone.
         raise ImplementerError("a stretch's --lease-seconds must be the lease its handoff record carries")
+    # A leased builder's one command may run the block's command figure, set apart from the lease; every other
+    # launch's runs as long as the launch. Design: lib/DESIGN.md#the-builder-route
+    command_seconds = recorded_lease["command_seconds"] if recorded_lease else None
     copy = metadata.get("artifact_copy")
     if args.stage == "artifact" and copy is None:
         raise ImplementerError("artifact requires entrance-owned copy lifecycle; use work.py run artifact")
@@ -1094,10 +1097,11 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
             github_bound = intent.get("github_write_bound") if command is not None and not preparation_error else None
             if args.vendor == "claude" and command is not None and not preparation_error:
                 # The notice is part of the effective input; its digest covers it.
-                notice = claude_launch_notice(allocation, leased=getattr(args, "lease_seconds", None) is not None)
+                notice = claude_launch_notice(allocation, leased=getattr(args, "lease_seconds", None) is not None,
+                                              command_seconds=command_seconds)
                 effective_prompt = effective_prompt + b"\n\n" + notice
                 composition["effective_input_sha256"] = hashlib.sha256(effective_prompt).hexdigest()
-                child_env = claude_launch_env(child_env, allocation)
+                child_env = claude_launch_env(child_env, allocation, command_seconds)
                 if args.stage == STRETCH:
                     # The builder's shell children inherit both; the worker names its job from the
                     # third and drops it. Design: lib/DESIGN.md#a-builders-own-checks-and-writes
@@ -1113,7 +1117,7 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                 composition["effective_input_sha256"] = hashlib.sha256(effective_prompt).hexdigest()
                 request["launch_controls"] = claude_launch_controls(
                     allocation, notice, disallowed=CLAUDE_DISALLOWED_TOOLS,
-                    write_bound_notice=bound_notice)
+                    write_bound_notice=bound_notice, command_seconds=command_seconds)
                 write_guard_log = Path(intent["write_guard"]["log"])
                 args.stretch_guard_log = write_guard_log
                 comparison_error = None

@@ -18,6 +18,11 @@ A stand-in that ends ends its turn successfully and posts no readiness record, s
 - `end`: as healthy, but it works on for far longer than anyone waits, so the holder ends its lease.
 - `pre-lease`: a stretch recorded without a lease, as one launched before the lease was, under a fixed limit.
 
+Three more commands start no launcher, no model and no stand-in: `notice` prints the launch notice and the launch
+controls a leased Claude builder is given; `check FOLDER --timeout-seconds N [--preflight-cap-seconds M]` runs the
+entrance's `run acceptance-criterion` as such a builder, to its length check and no further, with its records in
+FOLDER; and `check-ins` prints three check-in readings of a builder's last step.
+
 Every command runs in the situation's environment, which its folder's `env.sh` and `env.ps1` set: a home
 holding the record store and check-in record, the change's GitHub served from the folder's `world.json` by a
 stand-in `gh` first on the path, and a `sitecustomize` refusing every socket. No real home or store is read,
@@ -567,6 +572,133 @@ def readings(write: bool) -> int:
     return 0
 
 
+# --- a leased builder's command figure, its length check and its running step (#1059) -------------------------
+
+def _leased_controls() -> tuple[bytes, dict]:
+    """The notice and launch controls the launcher gives a leased Claude builder, from this tree's code."""
+    import dispatch_lifecycle
+    import lease
+    block = lease.block()
+    notice = dispatch_lifecycle.claude_launch_notice(block["seconds"], leased=True,
+                                                     command_seconds=block["command_seconds"])
+    return notice, dispatch_lifecycle.claude_launch_controls(
+        block["seconds"], notice, disallowed=dispatch_lifecycle.CLAUDE_DISALLOWED_TOOLS,
+        command_seconds=block["command_seconds"])
+
+
+def print_notice() -> int:
+    sys.path.insert(0, str(LIB))
+    notice, controls = _leased_controls()
+    shown = {key: value for key, value in controls.items() if key != "notice"}
+    sys.stdout.buffer.write(b"--- the launch notice ---\n" + notice + b"--- the launch controls ---\n"
+                            + (json.dumps(shown, indent=1) + "\n").encode("utf-8"))
+    sys.stdout.flush()
+    return 0
+
+
+def check(folder: Path, timeout_seconds: str, cap_seconds: str | None) -> int:
+    """The entrance's `run acceptance-criterion` as a leased Claude builder runs it, held in this process as the
+    entrance holds a builder, since a use session may start no launcher. Its request record carries this tree's
+    leased launch controls; past the length check the stand-in has nothing to answer, so the run stops there."""
+    folder = folder.resolve()
+    if folder.exists() and any(folder.iterdir()):
+        raise SystemExit(f"lease_fixture: {folder} is not a new folder")
+    (folder / "home").mkdir(parents=True)
+    os.environ["HOME"] = os.environ["USERPROFILE"] = str(folder / "home")
+    for name in ("TRADECRAFT_STRETCH_DISPATCH", "TRADECRAFT_STRETCH_WORK", "TRADECRAFT_STRETCH_JOB"):
+        os.environ.pop(name, None)
+    sys.path.insert(0, str(LIB))
+    import preflight
+    import work
+    _notice, controls = _leased_controls()
+    request = folder / "stretch.request.json"
+    request.write_bytes(json.dumps({"dispatch_id": "b" * 32, "stage": "stretch", "work": WORK,
+                                    "requested": {"vendor": "claude"}, "launch_controls": controls},
+                                   indent=1).encode("utf-8"))
+    (folder / "holder").mkdir()
+    argv = ["run", "acceptance-criterion", "--repo", REPO, "--issue", str(ISSUE), "--root", str(folder / "holder"),
+            "--timeout-seconds", timeout_seconds,
+            *(["--preflight-cap-seconds", cap_seconds, "--preflight-cap-reason", "declared for the lease fixture"]
+              if cap_seconds is not None else [])]
+
+    def stand_in(_args, **_kwargs) -> int:
+        sys.stdout.write("lease fixture: the check passed the entrance's length check; past it this stand-in has "
+                         "nothing to answer, so the run stops here and launches nothing\n")
+        return 0
+    work._run = stand_in
+    token = work._BUILDER.set({"role": "builder", "dispatch_id": "b" * 32, "session_id": HOLDER_SESSION[::-1],
+                               "identity": "declared", "root": str(folder / "impl"), "request": str(request),
+                               "work": WORK})
+    try:
+        with preflight.scope(started=preflight.process_started()):
+            try:
+                return work._run_entry(work.parser().parse_args(argv), transport=None, executor=None)
+            except (OSError, ValueError, work.WorkError) as exc:
+                print(f"work: {exc}", file=sys.stderr)
+                return 1
+    finally:
+        work._BUILDER.reset(token)
+
+
+# Each case: what it stands for, how long its step has run, the step's tool and input, and whether it returned.
+RUNNING_CASES = {
+    "inside-a-long-check": (
+        "the builder waits on a nine-hour check it gave a timeout to fit", 8 * 3600 + 20 * 60, "Bash",
+        {"command": "python -B '/plugin/lib/work.py' run use --repo o/r --issue 5 --root '/holder' "
+                    "--job-from-artifact --timeout-seconds 32400",
+         "timeout": 33_360_000, "description": "Run use on the change"}, False),
+    "past-the-lease-in-a-command": (
+        "the builder has sat in one ordinary command longer than the lease", 2 * 3600 + 25 * 60, "Bash",
+        {"command": "python -m pytest -q lib/tests", "timeout": 86_400_000, "description": "Run the whole suite"},
+        False),
+    "last-step-returned": (
+        "the builder's last step returned, and it has been quiet since", 25 * 60, "Bash",
+        {"command": "git push origin HEAD", "description": "Push the branch"}, True),
+}
+
+
+def running_readings() -> dict[str, str]:
+    """Each case's check-in reading, composed by `check_in` from a builder log read by the wait's own reader."""
+    sys.path.insert(0, str(LIB))
+    import builder_wait
+    import check_in
+    import lease
+    base = json.loads((CHECK_INS / "inputs.json").read_bytes())["builder"]
+    start = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+    texts = {}
+    with tempfile.TemporaryDirectory() as temporary:
+        for name, (about, seconds, tool, tool_input, returned) in RUNNING_CASES.items():
+            began = start + timedelta(hours=3)
+            lines = [{"type": "assistant", "timestamp": _stamp(began), "parent_tool_use_id": None,
+                      "message": {"content": [{"type": "tool_use", "id": f"toolu_{name}", "name": tool,
+                                               "input": tool_input}]}}]
+            if returned:
+                lines.append({"type": "user", "timestamp": _stamp(began + timedelta(seconds=40)),
+                              "message": {"content": [{"type": "tool_result", "tool_use_id": f"toolu_{name}"}]}})
+            log = Path(temporary) / f"{name}.jsonl"
+            log.write_bytes("".join(json.dumps(line) + "\n" for line in lines).encode("utf-8"))
+            launch = builder_wait.Launch({"request": "", "run": ""})
+            launch.request = {"launched_at": _stamp(start), "handoff": {"lease": lease.block()}}
+            launch.log = builder_wait.Log(log, builder_wait.CLAUDE_FORM)
+            launch.log.read()
+            now = began + timedelta(seconds=seconds)
+            step = builder_wait.running(launch, now)
+            builder = {**base, "running_seconds": int((now - start).total_seconds()),
+                       "awake_seconds_run": int((now - start).total_seconds()),
+                       "quiet_seconds": seconds - (40 if returned else 0),
+                       "last_steps": [*base["last_steps"][1:], launch.log.steps[-1].text()], "running": step}
+            named = check_in.names([], "passing", "passing", step, lease.LEASE_SECONDS)
+            texts[name] = f"({about})\n" + check_in.compose(builder, [], "passing", named)
+    return texts
+
+
+def print_running_readings() -> int:
+    for name, text in running_readings().items():
+        sys.stdout.buffer.write(f"--- {name} ---\n{text}".encode("utf-8"))
+    sys.stdout.flush()
+    return 0
+
+
 # --- the commands --------------------------------------------------------------------------------------------
 
 def commands(holder: Path) -> dict[str, str]:
@@ -713,6 +845,19 @@ def main(argv: list[str] | None = None) -> int:
         return run_claude(Path(argv[1]), argv[2:])
     if argv[:1] == ["readings"]:
         return readings("--write" in argv[1:])
+    if argv[:1] == ["notice"]:
+        return print_notice()
+    if argv[:1] == ["check-ins"]:
+        return print_running_readings()
+    if argv[:1] == ["check"]:
+        checking = argparse.ArgumentParser(prog="lease_fixture.py check", description="Run the entrance's "
+                                           "acceptance-criterion check as a leased Claude builder, to its length "
+                                           "check and no further.")
+        checking.add_argument("folder", type=Path, help="a new folder outside the tree for the check's records")
+        checking.add_argument("--timeout-seconds", required=True, help="the check's own limit")
+        checking.add_argument("--preflight-cap-seconds", help="a declared preflight cap, above the default")
+        found = checking.parse_args(argv[1:])
+        return check(found.folder, found.timeout_seconds, found.preflight_cap_seconds)
     parser = argparse.ArgumentParser(description="Stand-in leased builders for a holder to check in on and renew.")
     parser.add_argument("situation", nargs="?", choices=sorted(SITUATIONS))
     parser.add_argument("--list", action="store_true", help="print the situation names, one per line")

@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import sys
 import time
@@ -104,9 +105,22 @@ def _what(tool_input) -> str:
     return text if len(text) <= WHAT_LIMIT else text[:WHAT_LIMIT - 3] + "..."
 
 
+# The shell tools whose input carries a command and the timeout the builder gave it, in milliseconds.
+SHELL_TOOLS = ("Bash", "PowerShell")
+# A shell command's own bound when the builder gives none: Claude's two-minute default.
+DEFAULT_COMMAND_SECONDS = 120.0
+# The entrance's check, recognised from the command that runs it, and the flags that set its own limit and cap.
+CHECK = re.compile(r"work\.py['\"]?\s+run\s+([a-z][a-z-]*)")
+CHECK_LIMIT = re.compile(r"--timeout-seconds[=\s]+['\"]?([0-9.]+)")
+CHECK_CAP = re.compile(r"--preflight-cap-seconds[=\s]+['\"]?([0-9.]+)")
+
+
 class Step:
-    def __init__(self, tool: str, what: str, helper: bool, at: datetime | None, identity: str | None):
+    def __init__(self, tool: str, what: str, helper: bool, at: datetime | None, identity: str | None,
+                 command: str | None = None, timeout: float | None = None):
         self.tool, self.what, self.helper, self.at, self.identity = tool, what, helper, at, identity
+        # A shell step's whole command and the timeout its input gave, in milliseconds, or None.
+        self.command, self.timeout = command, timeout
 
     def text(self) -> str:
         return f"{self.tool}: {self.what}" if self.what else self.tool
@@ -177,8 +191,12 @@ class Log:
                 continue
             if identity is not None:
                 self.seen.add(identity)
-            step = Step(str(block.get("name") or "tool"), _what(block.get("input")),
-                        record.get("parent_tool_use_id") is not None, at, identity)
+            tool, tool_input = str(block.get("name") or "tool"), block.get("input")
+            shell = tool in SHELL_TOOLS and isinstance(tool_input, dict)
+            command = tool_input.get("command") if shell and isinstance(tool_input.get("command"), str) else None
+            timeout = _number(tool_input.get("timeout")) if shell else None
+            step = Step(tool, _what(tool_input), record.get("parent_tool_use_id") is not None, at, identity,
+                        command, timeout)
             self.steps.append(step)
             new.append(step)
         return new
@@ -328,6 +346,48 @@ def reading(launch: Launch, now: datetime) -> dict[str, object]:
         "last_step": last.text() if last is not None else None,
         "last_step_running_seconds": running_step,
     }
+
+
+def _flag(pattern: re.Pattern, command: str) -> float | None:
+    found = pattern.search(command)
+    try:
+        return _number(float(found.group(1))) if found else None
+    except ValueError:
+        return None
+
+
+def check_of(command: str | None) -> dict | None:
+    """The entrance's check a shell command runs, with its own limit and latest return, or None for any other.
+
+    A check stops at its own limit, which its command's flags set or the stage's default fills, and returns by its
+    cap plus that limit plus its reserve. Design: lib/DESIGN.md#the-builder-route
+    """
+    found = CHECK.search(command or "")
+    if found is None:
+        return None
+    limit = _flag(CHECK_LIMIT, command) or lifecycle.DEFAULT_STAGE_TIMEOUT_SECONDS
+    cap = _flag(CHECK_CAP, command) or lifecycle.PREFLIGHT_CAP_SECONDS
+    return {"stage": found.group(1), "limit_seconds": limit,
+            "latest_return_seconds": cap + limit + lifecycle.cleanup_reserve(limit)}
+
+
+def running(launch: Launch, now: datetime) -> dict | None:
+    """The builder's own last step while it has not returned: what it is, how long it has run and the time it was
+    given; None once it has returned, before any step, or after the launch completed. A helper's step is the
+    helper's, so the builder's own last step is read past it."""
+    log = launch.log
+    last = next((step for step in reversed(log.steps) if not step.helper), None) if log else None
+    if (last is None or last.identity is None or last.identity in log.finished or last.at is None
+            or launch.completed):
+        return None
+    given = last.timeout / 1000 if last.timeout is not None else None
+    value = {"step": last.text(), "running_seconds": max(0, int((now - last.at).total_seconds())),
+             "timeout_seconds": given, "check": None}
+    if last.tool in SHELL_TOOLS:
+        value["check"] = check_of(last.command)
+        if given is None:
+            value["timeout_seconds"], value["timeout_default"] = DEFAULT_COMMAND_SECONDS, True
+    return value
 
 
 def read_once(pointer: dict, now: datetime | None = None) -> dict[str, object]:

@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from run_lifecycle import (ELAPSED_CHECKPOINT_INTERVAL_SECONDS, ELAPSED_CHECKPOINT_MARGIN_SECONDS,
-                           current_deadline, process_identity)
+                           PREFLIGHT_CAP_SECONDS, cleanup_reserve, current_deadline, process_identity)
 
 SESSION = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27,}\Z", re.I)
 HEADER = re.compile(r"(?im)^session id:\s*([0-9a-f]{8}-[0-9a-f-]{27,})\s*$")
@@ -66,9 +66,11 @@ def claude_terminal(raw):
 
 
 # Every Claude launch from either launcher runs with background work switched
-# off and one command allowed to run as long as the launch itself (#887). The
-# process environment wins over every settings source a launch reads, so these
-# overwrite any inherited value rather than defer to one.
+# off and one command allowed to run as long as the launch itself (#887), except
+# a leased builder's, whose one command may run for its lease block's command
+# figure, a day, set apart from the lease (Design: lib/DESIGN.md#the-builder-route).
+# The process environment wins over every settings source a launch reads, so
+# these overwrite any inherited value rather than defer to one.
 CLAUDE_BACKGROUND_SWITCH = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
 CLAUDE_COMMAND_CEILING = "BASH_MAX_TIMEOUT_MS"
 # Each can leave work running past the reply, or schedule a continuation the
@@ -81,35 +83,55 @@ NOT_LAUNCHED = "not applied: the attempt was not launched"
 NOT_COMPLETED = "not yet recorded: the launch has not completed"
 
 
-def claude_command_ceiling_ms(allocation_seconds):
-    return max(1, math.floor(allocation_seconds * 1000))
+def claude_command_ceiling_ms(allocation_seconds, command_seconds=None):
+    """The longest one command may run, in milliseconds: the launch's time, or COMMAND_SECONDS where given."""
+    return max(1, math.floor((allocation_seconds if command_seconds is None else command_seconds) * 1000))
 
 
-def claude_launch_env(base, allocation_seconds):
+def claude_launch_env(base, allocation_seconds, command_seconds=None):
     env = dict(os.environ if base is None else base)
     env[CLAUDE_BACKGROUND_SWITCH] = "1"
-    env[CLAUDE_COMMAND_CEILING] = str(claude_command_ceiling_ms(allocation_seconds))
+    env[CLAUDE_COMMAND_CEILING] = str(claude_command_ceiling_ms(allocation_seconds, command_seconds))
     return env
 
 
-# A leased builder's notice says what its time is: a lease its holder renews, not a limit it runs out.
+# A leased builder's notice says what its time is: a lease its holder renews, not a limit it runs out, and a
+# command figure set apart from it, which only the entrance's checks use past the lease.
 # Design: lib/DESIGN.md#the-builder-route
+LEASE_COMMAND_NOTICE = (
+    "One command may run up to {command} seconds ({command_ms} ms){day}, set apart from your lease. Only the "
+    "entrance's checks (`work.py run ...`) are given a Bash timeout longer than the lease; any other command keeps "
+    "the 2-minute default or the timeout it needs, never more than the lease's {seconds} seconds ({lease_ms} ms). "
+    "A check's command needs a Bash timeout of at least its --timeout-seconds plus its preflight cap ({cap} seconds "
+    "unless it declares one) plus {reserve} seconds, so at the default cap a check given --timeout-seconds 28800 "
+    "needs {example} ms; the check's first line, `work: window`, names the latest time it returns.\n")
 LEASE_NOTICE = ("You run under a lease of {seconds} seconds that your holder renews while you are healthy: you "
-                "are not stopped for time while you are making progress, and one command may still run no "
-                "longer than the lease.\n")
+                "are not stopped for time while you are making progress. A lease nobody renews still stops you, "
+                "and a command still running then stops with you.\n")
 
 
-def claude_launch_notice(allocation_seconds, *, leased=False):
+def _figure(milliseconds):
+    return f"{milliseconds / 1000:.3f}".rstrip("0").rstrip(".")
+
+
+def claude_launch_notice(allocation_seconds, *, leased=False, command_seconds=None):
+    """What a Claude launch is told of its time; a leased builder's names its command figure and its lease."""
     ceiling = claude_command_ceiling_ms(allocation_seconds)
-    seconds = f"{ceiling / 1000:.3f}".rstrip("0").rstrip(".")
-    return (
-        "Launcher notice: background work is switched off in this session. A command that "
-        "outlives its timeout is stopped and reported to you, and work still running when you "
-        "give your final reply fails this turn. One command may run up to "
-        f"{seconds} seconds ({ceiling} ms), the time this launch gives you: when a command needs "
-        f"longer than the 2-minute default, pass a Bash timeout of up to {ceiling}.\n"
-        + (LEASE_NOTICE.format(seconds=seconds) if leased else "")
-    ).encode("utf-8")
+    opening = ("Launcher notice: background work is switched off in this session. A command that "
+               "outlives its timeout is stopped and reported to you, and work still running when you "
+               "give your final reply fails this turn. ")
+    if not leased:
+        return (opening + f"One command may run up to {_figure(ceiling)} seconds ({ceiling} ms), the time this "
+                "launch gives you: when a command needs longer than the 2-minute default, pass a Bash timeout of "
+                f"up to {ceiling}.\n").encode("utf-8")
+    command = claude_command_ceiling_ms(allocation_seconds, command_seconds)
+    # The most a check's cleanup reserve can be, so a timeout this long covers any check's.
+    reserve = cleanup_reserve(math.inf)
+    return (opening + LEASE_COMMAND_NOTICE.format(
+        command=_figure(command), command_ms=command, day=", a day" if command == 86_400_000 else "",
+        seconds=_figure(ceiling), lease_ms=ceiling, cap=f"{PREFLIGHT_CAP_SECONDS:g}", reserve=f"{reserve:g}",
+        example=math.ceil((28800 + PREFLIGHT_CAP_SECONDS + reserve) * 1000))
+        + LEASE_NOTICE.format(seconds=_figure(ceiling))).encode("utf-8")
 
 
 # A stretch builder's refused call is recorded and its turn goes on; an unproved write still fails it.
@@ -134,11 +156,12 @@ def claude_write_bound_notice(root, scratchpad, *, stretch=False):
     ).encode("utf-8")
 
 
-def claude_launch_controls(allocation_seconds, notice, *, disallowed, write_bound_notice=None):
+def claude_launch_controls(allocation_seconds, notice, *, disallowed, write_bound_notice=None,
+                           command_seconds=None):
     controls = {
         "background_tasks": "disabled",
         "background_tasks_source": f"child process environment {CLAUDE_BACKGROUND_SWITCH}=1",
-        "command_ceiling_ms": claude_command_ceiling_ms(allocation_seconds),
+        "command_ceiling_ms": claude_command_ceiling_ms(allocation_seconds, command_seconds),
         "command_ceiling_source": f"child process environment {CLAUDE_COMMAND_CEILING}",
         "disallowed_tools": list(disallowed),
         "notice": notice.decode("utf-8"),

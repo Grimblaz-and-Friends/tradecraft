@@ -12768,6 +12768,49 @@ def _holding_launch_request(builder: dict) -> dict:
     return record
 
 
+def check_outlasts(latest_return_seconds: float, cap_seconds: float, ceiling_ms: int) -> dict | None:
+    """Whether a builder's check would outlast its one-command limit: None where it fits, else the refusal's facts.
+
+    The shell cuts a command at that limit, so a check whose latest return falls past it is found only at the
+    end of its whole run; refused at its window it costs seconds. Design: lib/DESIGN.md#the-builder-route
+    """
+    limit = ceiling_ms / 1000
+    if latest_return_seconds <= limit:
+        return None
+    return {"command_limit_seconds": limit, "latest_return_seconds": latest_return_seconds,
+            "longest_timeout_seconds": lifecycle.longest_limit(limit - cap_seconds)}
+
+
+def _refuse_outlasting_check(args: argparse.Namespace, window: dict) -> None:
+    """Refuse a launched builder's check too long for the one-command limit its launch recorded, before it makes
+    anything. A hand-started builder's launch records no limit, and a record that can't be read refuses nothing:
+    the guard saves a wasted run and is no authority, so the run goes on and says so."""
+    builder = builder_mode()
+    if builder is None:
+        return
+    try:
+        controls = _holding_launch_request(builder).get("launch_controls")
+    except WorkError as exc:
+        print(f"work: the builder's one-command limit was not read, so this check's length was not compared "
+              f"with it: {exc}", flush=True)
+        return
+    ceiling = controls.get("command_ceiling_ms") if isinstance(controls, dict) else None
+    if isinstance(ceiling, bool) or not isinstance(ceiling, int) or ceiling <= 0:
+        return
+    cap = (window.get("preflight_cap") or {}).get("seconds") or 0.0
+    found = check_outlasts(window["latest_return_seconds"], cap, ceiling)
+    if found is None:
+        return
+    longest = found["longest_timeout_seconds"]
+    raise BuilderRefused("check-outlasts-command-limit", (
+        f"run {args.stage}: this check's latest return is {found['latest_return_seconds']:g} seconds after its "
+        f"call, past this builder's one-command limit of {found['command_limit_seconds']:g} seconds ({ceiling} "
+        "ms), so the shell would cut it before it returns; nothing was made. "
+        + (f"The longest --timeout-seconds that fits at this cap is {longest:g}: give the check a limit that "
+           "fits, or report that it can't be done in one run." if longest is not None else
+           "No --timeout-seconds fits at this cap: report that it can't be done in one run.")))
+
+
 def _holding_launch_vendor(builder: dict) -> tuple[str, str]:
     """The builder's vendor, from its own launch's request record: a first launch has no completed bundle.
 
@@ -15050,7 +15093,9 @@ def _check_in_command(state: WorkState, args: argparse.Namespace) -> int:
     record = lease.check_in_record(state.repo, state.issue_number)
     earlier = [row for row in lease.rows(record) if row.get("kind") == "check-in"
                and row.get("dispatch") == pointer["dispatch_id"]]
-    named = check_in.names(found, floor, earlier[-1].get("floor") if earlier else None)
+    running_step = builder_wait.running(launch, now)
+    named = check_in.names(found, floor, earlier[-1].get("floor") if earlier else None, running_step,
+                           (lease.of(launch.request) or {}).get("seconds"))
     run_record = launch.run or {}
     ended = (f"{run_record['completed_at']}: {run_record.get('lifecycle') or 'completed'}, "
              f"{run_record.get('outcome') or 'no outcome recorded'}"
@@ -15060,7 +15105,8 @@ def _check_in_command(state: WorkState, args: argparse.Namespace) -> int:
     builder = {"work": work, "dispatch": pointer["dispatch_id"], "head": _head_sha(state), "ended": ended,
                "last_steps": [step.text() for step in (launch.log.steps[-check_in.LAST_STEPS:]
                                                         if launch.log else [])],
-               "progress": _progress_since(state, launch, checks.get("check_reports")), **values}
+               "progress": _progress_since(state, launch, checks.get("check_reports")),
+               "running": running_step, **values}
     text = check_in.compose(builder, found, floor, named)
     lease.append(record, check_in.row(now, builder, args.instalment, text, named, floor))
     sys.stdout.write(text)
@@ -15105,6 +15151,7 @@ def _run_entry(
         # Design: lib/DESIGN.md#a-runs-window-and-the-entrances-cap
         # The stage's first output names the latest time it can return, before any read.
         window = lifecycle.window_line(deadline)
+        _refuse_outlasting_check(args, window)
         declaration = (cap_declaration.write(_records_home(None), f"{args.repo}#{args.issue}", args.stage,
                                              deadline, window)
                        if deadline.cap_declared and not getattr(args, "preview", False) else None)
