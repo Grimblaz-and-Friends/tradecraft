@@ -656,8 +656,8 @@ RUNNING_CASES = {
 }
 
 
-PROGRESS = {"inside-a-long-check": {"commits": 4, "checks": 2},
-            "past-the-lease-in-a-command": {"commits": 3, "checks": 1},
+PROGRESS = {"inside-a-long-check": {"commits": 4, "checks": 0},
+            "past-the-lease-in-a-command": {"commits": 3, "checks": 0},
             "last-step-returned": {"commits": 2, "checks": 0}}
 
 

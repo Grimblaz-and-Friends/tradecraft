@@ -20,7 +20,7 @@ The launcher set a builder's one-command limit from the time it gave the launch.
 - **C3. Only the command ceiling moves** (L-A).
   - The helpers take a separate command figure. A leased builder's allocation, its recorded `recipient_allocation_seconds` and its process timeout stay the lease's, because the lease, not the command limit, governs those.
   - Only a leased launch passes a figure, so every other launch's environment, notice and controls are byte for byte what they were.
-  - The leased notice names the day and says that only the entrance's checks get a timeout longer than the lease. It gives the timeout a check's command needs, its limit plus its cap plus the most its reserve can be, because the entrance cannot see the timeout a builder gives that command.
+  - The leased notice names the day and says that only the entrance's checks get a timeout longer than the lease. It gives the timeout a check's command needs, its limit plus its cap plus the most its reserve can be, because the entrance cannot see the timeout a builder gives that command. For `run cold-reader` that timeout is the whole limit, since a replacement reader can return after the window time, inside the limit (the second use session on #1072, F1).
 - **C4. A check too long for the ceiling is refused at its window** (row 2, L-B).
   - Without the refusal, the shell would cut such a check only at the end of its whole run, with nothing posted. A refusal at the start costs seconds and names the longest limit that fits.
   - The deciding is a function of plain values, and the code that reads the launch's request record is apart from it.

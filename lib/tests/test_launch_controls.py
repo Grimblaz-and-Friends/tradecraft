@@ -192,6 +192,8 @@ def test_a_leased_builders_notice_names_the_day_who_may_use_it_and_what_a_check_
     # A check's timeout is its limit plus its cap plus the most its reserve can be, and its window line is named.
     assert "--timeout-seconds plus its preflight cap (900 seconds unless it declares one) plus 60 seconds" in notice
     assert "--timeout-seconds 28800 needs 29760000 ms" in notice and "`work: window`" in notice
+    # A cold reading's replacement reader can outlast its window, inside the one-command limit.
+    assert "give `run cold-reader` a Bash timeout of that whole limit, 86400000 ms" in notice
     assert "under a lease of 7200 seconds" in notice and "a command still running then stops with you" in notice
     assert "no longer than the lease" not in notice and "the time this launch gives you" not in notice
     # A short figure, as a fixture writes, says no day.

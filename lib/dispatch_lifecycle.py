@@ -98,7 +98,9 @@ LEASE_COMMAND_NOTICE = (
     "the 2-minute default or the timeout it needs, never more than the lease's {seconds} seconds ({lease_ms} ms). "
     "A check's command needs a Bash timeout of at least its --timeout-seconds plus its preflight cap ({cap} seconds "
     "unless it declares one) plus {reserve} seconds, so at the default cap a check given --timeout-seconds "
-    "{example_limit} needs {example} ms; the check's first line, `work: window`, names the latest time it returns.\n")
+    "{example_limit} needs {example} ms; the check's first line, `work: window`, names the latest time it returns. "
+    "A cold reading can launch a replacement reader after that time, which the entrance keeps inside your "
+    "one-command limit, so give `run cold-reader` a Bash timeout of that whole limit, {command_ms} ms.\n")
 LEASE_NOTICE = ("You run under a lease of {seconds} seconds that your holder renews while you are healthy: you "
                 "are not stopped for time while you are making progress. A lease nobody renews still stops you, "
                 "and a command still running then stops with you.\n")
