@@ -84,8 +84,9 @@ def test_list_names_every_scenario(exported):
     assert result.returncode == 0, result.stderr
     assert result.stdout.decode("ascii").split("\n") == [*route_fixture.SCENARIOS, ""]
     # The watch- scenarios start a stand-in builder and the holder's wait; test_route_fixture_watch runs them.
-    assert set(route_fixture.SCENARIOS) == set(STAGES) | set(STEPS) | {name for name in route_fixture.SCENARIOS
-                                                                       if name.startswith("watch-")}
+    # codex-builder is a world a use session runs a holder's commands in, one at a time; no test launches in it.
+    assert set(route_fixture.SCENARIOS) == set(STAGES) | set(STEPS) | {"codex-builder"} | {
+        name for name in route_fixture.SCENARIOS if name.startswith("watch-")}
 
 
 @pytest.mark.parametrize("name", sorted(STAGES))

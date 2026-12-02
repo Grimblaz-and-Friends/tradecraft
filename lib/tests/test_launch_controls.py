@@ -170,6 +170,50 @@ def test_R2_1_ceiling_follows_the_allocation_and_overrides_the_parent(allocation
     assert controls["disallowed_tools"] == list(EXCLUDED)
 
 
+def test_a_leased_builders_command_figure_is_set_apart_from_its_allocation():
+    """The ceiling, environment and controls take the command figure where given; with none they are the base's."""
+    assert lifecycle.claude_command_ceiling_ms(7200) == 7_200_000
+    assert lifecycle.claude_command_ceiling_ms(7200, 86400) == 86_400_000
+    env = lifecycle.claude_launch_env({"BASH_MAX_TIMEOUT_MS": "300000"}, 7200, 86400)
+    assert env["BASH_MAX_TIMEOUT_MS"] == "86400000"
+    assert lifecycle.claude_launch_env({}, 7200) == lifecycle.claude_launch_env({}, 7200, None)
+    notice = lifecycle.claude_launch_notice(7200, leased=True, command_seconds=86400)
+    controls = lifecycle.claude_launch_controls(7200, notice, disallowed=EXCLUDED, command_seconds=86400)
+    assert controls["command_ceiling_ms"] == 86_400_000
+    assert lifecycle.claude_launch_controls(900, b"n", disallowed=EXCLUDED) == lifecycle.claude_launch_controls(
+        900, b"n", disallowed=EXCLUDED, command_seconds=None)
+
+
+def test_a_leased_builders_notice_names_the_day_who_may_use_it_and_what_a_check_needs():
+    notice = lifecycle.claude_launch_notice(7200, leased=True, command_seconds=86400).decode("utf-8")
+    assert "up to 86400 seconds (86400000 ms), a day, set apart from your lease" in notice
+    assert "Only the entrance's checks (`work.py run ...`) are given a Bash timeout longer than the lease" in notice
+    assert "never more than the lease's 7200 seconds (7200000 ms)" in notice
+    # A check's timeout is its limit plus its cap plus the most its reserve can be, and its window line is named.
+    assert "--timeout-seconds plus its preflight cap (900 seconds unless it declares one) plus 60 seconds" in notice
+    assert "--timeout-seconds 28800 needs 29760000 ms" in notice and "`work: window`" in notice
+    # A cold reading's replacement reader can outlast its window, inside the one-command limit.
+    assert "give `run cold-reader` a Bash timeout of that whole limit, 86400000 ms" in notice
+    assert "under a lease of 7200 seconds" in notice and "a command still running then stops with you" in notice
+    assert "no longer than the lease" not in notice and "the time this launch gives you" not in notice
+    # A short figure, as a fixture writes, says no day.
+    assert ", a day" not in lifecycle.claude_launch_notice(4, leased=True, command_seconds=30).decode("utf-8")
+
+
+@pytest.mark.parametrize("allocation", [60, 900, 7200, 899.9876])
+def test_a_notice_without_a_lease_is_the_bases(allocation):
+    notice = lifecycle.claude_launch_notice(allocation)
+    ceiling = math.floor(allocation * 1000)
+    seconds = f"{ceiling / 1000:.3f}".rstrip("0").rstrip(".")
+    assert notice == (
+        "Launcher notice: background work is switched off in this session. A command that "
+        "outlives its timeout is stopped and reported to you, and work still running when you "
+        "give your final reply fails this turn. One command may run up to "
+        f"{seconds} seconds ({ceiling} ms), the time this launch gives you: when a command needs "
+        f"longer than the 2-minute default, pass a Bash timeout of up to {ceiling}.\n").encode("utf-8")
+    assert lifecycle.claude_launch_notice(allocation, command_seconds=86400) == notice
+
+
 def implementer_args(tmp_path, **values):
     args = implementer.parser().parse_args([
         "--dispatch", str(tmp_path / "d"), "--root", str(tmp_path), "--work", "o/r#1",

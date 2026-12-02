@@ -23,6 +23,8 @@ SCHEMA = 1
 # holder's conversation stays cached, so a check-in reads it rather than rewriting it.
 LEASE_SECONDS = 7200.0
 CHECK_IN_SECONDS = 3000.0
+# Set apart from the lease, which still stops a builder nobody renews, so a check longer than the lease runs out.
+COMMAND_SECONDS = 86400.0
 LEASE_FILE = "lease.json"
 CHECK_IN_FILE = "check-ins.jsonl"
 ACTIONS = ("renew", "hold", "end")
@@ -41,9 +43,11 @@ class LeaseError(ValueError):
         self.code = code
 
 
-def block(seconds: float = LEASE_SECONDS, check_in_seconds: float = CHECK_IN_SECONDS) -> dict:
-    """The request record's lease: its length in awake time and the check-in interval in wall time."""
-    return {"schema": SCHEMA, "seconds": float(seconds), "check_in_seconds": float(check_in_seconds)}
+def block(seconds: float = LEASE_SECONDS, check_in_seconds: float = CHECK_IN_SECONDS,
+          command_seconds: float = COMMAND_SECONDS) -> dict:
+    """The request record's lease, counted in awake time; its check-in interval in wall time."""
+    return {"schema": SCHEMA, "seconds": float(seconds), "check_in_seconds": float(check_in_seconds),
+            "command_seconds": float(command_seconds)}
 
 
 def _positive(value) -> float | None:
@@ -53,7 +57,10 @@ def _positive(value) -> float | None:
 
 
 def of(request: dict | None) -> dict | None:
-    """The launch's lease as its request record carries it, or None for a launch from before the lease."""
+    """The launch's lease as its request record carries it, or None for a launch from before the lease.
+
+    A block with no usable command figure reads with the lease's own length.
+    """
     handoff = (request or {}).get("handoff")
     value = handoff.get("lease") if isinstance(handoff, dict) else None
     if not isinstance(value, dict) or value.get("schema") != SCHEMA:
@@ -61,7 +68,9 @@ def of(request: dict | None) -> dict | None:
     seconds, interval = _positive(value.get("seconds")), _positive(value.get("check_in_seconds"))
     if seconds is None or interval is None:
         return None
-    return {"schema": SCHEMA, "seconds": seconds, "check_in_seconds": interval}
+    command = _positive(value.get("command_seconds"))
+    return {"schema": SCHEMA, "seconds": seconds, "check_in_seconds": interval,
+            "command_seconds": seconds if command is None else command}
 
 
 def path_for(request_path) -> Path:

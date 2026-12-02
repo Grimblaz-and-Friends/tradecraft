@@ -44,7 +44,9 @@ def _short(head) -> str:
 
 
 def _cut(text: str, limit: int = NAMED_LIMIT) -> str:
-    return text if len(text) <= limit else text[:limit - 3] + "..."
+    # Counted in UTF-8 bytes, as the reading's limit is, so a line of wide characters stays within its share.
+    data = text.encode("utf-8")
+    return text if len(data) <= limit else data[:limit - 3].decode("utf-8", "ignore") + "..."
 
 
 def _group(report: dict) -> tuple:
@@ -174,11 +176,50 @@ def floor_state(evaluation: dict | None) -> str:
     return FLOOR_STATES.get(outcome, str(outcome or "unread"))
 
 
-def names(found: list[dict], floor: str, previous_floor: str | None) -> list[str]:
+def stuck(running: dict | None, lease_seconds) -> str | None:
+    if not running:
+        return None
+
+    def awake(value: dict) -> int:
+        return value.get("awake_running_seconds", value.get("running_seconds")) or 0
+    check = running.get("check")
+    if check:
+        if awake(check) > check["latest_return_seconds"]:
+            return (f"stuck-step: the check run {check['stage']} has run {_span(awake(check))} awake, past its "
+                    f"latest return of {_span(check['latest_return_seconds'])}")
+        return None
+    if lease_seconds and awake(running) > lease_seconds:
+        return (f"stuck-step: {_cut(str(running.get('step')))} has run {_span(awake(running))} awake, past the "
+                f"{_span(lease_seconds)} lease, and is not one of the entrance's checks")
+    return None
+
+
+def names(found: list[dict], floor: str, previous_floor: str | None, running: dict | None = None,
+          lease_seconds=None) -> list[str]:
     named = loops(found)
     if floor == "failing" and previous_floor == "failing":
         named.append("floor: failing at the head at this check-in and at the one before")
+    step = stuck(running, lease_seconds)
+    if step is not None:
+        named.append(step)
     return named
+
+
+def _running_line(running: dict) -> str:
+    given = running.get("timeout_seconds")
+    timeout = ("no command timeout read" if given is None else f"command timeout {_span(given)}"
+               + (" (the 2-minute default)" if running.get("timeout_default") else ""))
+    check = running.get("check")
+    what = _cut(str(running.get("step")))
+    if check:
+        ran = _span(running.get("running_seconds"))
+        doing = (f"{what} for {ran}, its helper running the check run {check['stage']} for "
+                 f"{_span(check.get('running_seconds'))}" if check.get("helper") else
+                 f"{what}, the check run {check['stage']}, for {ran}")
+        return (f"running: {doing}; "
+                f"its own limit {_span(check['limit_seconds'])}, latest return "
+                f"{_span(check['latest_return_seconds'])}; {timeout}")
+    return f"running: {what} for {_span(running.get('running_seconds'))}; {timeout}"
 
 
 def _round_line(number: int, entry: dict) -> str:
@@ -203,7 +244,9 @@ def compose(builder: dict, found: list[dict], floor: str, named: list[str]) -> s
     """The reading as printed, within ``LIMIT_BYTES``: where a list is cut, a count says how much was left out.
 
     BUILDER holds the dispatch, its wall and awake running time, renewals, awake time left, quiet time and last
-    steps, read once from the launch's records, and `ended`, how the launch ended where it has.
+    steps, read once from the launch's records, `ended`, how the launch ended where it has, and `running`, its own
+    step that has not returned. A Codex builder's also holds `reviewer`, the line on its own reviewer's approvals
+    and declines (lib/DESIGN.md#a-codex-builder).
     """
     ended = builder.get("ended")
     timing = ("stopped, so no lease is left to renew" if ended and builder.get("lease_seconds") else
@@ -223,7 +266,11 @@ def compose(builder: dict, found: list[dict], floor: str, named: list[str]) -> s
                   f"{builder['progress']['commits']} commit(s) at the head")
                + f", {builder['progress'].get('checks', 0)} check report(s) posted"]
               if isinstance(builder.get("progress"), dict) else []),
-            _cut("last steps: " + ("; ".join(builder.get("last_steps") or []) or "none read"), 3 * NAMED_LIMIT)]
+            _cut("last steps: " + ("; ".join(builder.get("last_steps") or []) or "none read"), 3 * NAMED_LIMIT),
+            # The builder's own step while it has not returned, so a long check reads as working.
+            *([_running_line(builder["running"])] if isinstance(builder.get("running"), dict) else []),
+            # Cut as the steps line is, since a decline names its command and the head is never cut.
+            *([_cut(builder["reviewer"], 3 * NAMED_LIMIT)] if builder.get("reviewer") else [])]
     floor_line = (f"floor at head {_short(builder.get('head'))}: {floor}" if builder.get("head") else
                   f"floor: no pull request head to read yet: {floor}")
     body = []

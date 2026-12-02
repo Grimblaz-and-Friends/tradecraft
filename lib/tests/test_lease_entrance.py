@@ -360,7 +360,14 @@ def test_1045_a_codex_builder_started_by_hand_keeps_its_limit_and_override(
     from test_handoff_stage import hand_requests, run
     monkeypatch.setattr(work.detached, "spawn", lambda *a, **k: pytest.fail("started a process"))
     state = stored(tmp_path, *PLANNED)
-    assert run(monkeypatch, holder, state, "handoff", "--timeout-seconds", "30000",
+    # A Codex machine's builder is launched and leased, so a fixed limit is refused; test_codex_builder_entrance
+    # shows the handoff refusing it before anything is made.
+    assert work._handoff_launch_plan(state, None)["started_by"] == "launch"
+    with pytest.raises(work.HandoffRefused, match="stretch-is-leased"):
+        work._refuse_fixed_limit(Namespace(timeout_seconds=30000.0, budget_override_reason="a long change"),
+                                 "handoff")
+    # One the owner starts by hand keeps the limit and its override.
+    assert run(monkeypatch, holder, state, "handoff", "--by-hand", "codex:gpt-hand", "--timeout-seconds", "30000",
                "--budget-override-reason", "a long change") == 0
     [request] = hand_requests()
     assert request["requested"]["vendor"] == "codex"

@@ -13,10 +13,12 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import sys
 import time
 
+import codex_log
 import launch_tree
 import lease
 import run_lifecycle as lifecycle
@@ -100,13 +102,32 @@ def _what(tool_input) -> str:
             # A command runs one line after another, so its first is what it starts with; a mark says more followed.
             lines = text.strip().splitlines()
             text = lines[0] + (" ..." if len(lines) > 1 else "") if lines else ""
+    return _one_line(text)
+
+
+def _one_line(text: str) -> str:
     text = " ".join(text.split())
     return text if len(text) <= WHAT_LIMIT else text[:WHAT_LIMIT - 3] + "..."
 
 
+# Only Claude's shell tools name a timeout; a Codex step's log names none.
+SHELL_TOOLS = ("Bash", "PowerShell")
+# What Claude's shell gives a command whose call names no timeout.
+DEFAULT_COMMAND_SECONDS = 120.0
+# Known by the command that runs it, so a check-in reads no stage's records to tell a check.
+CHECK = re.compile(r"work\.py['\"]?\s+run\s+([a-z][a-z-]*)")
+# Read as the entrance's float parser reads it, so an exponent doesn't cut the figure short.
+CHECK_LIMIT = re.compile(r"--timeout-seconds(?:=|\s+)['\"]?([0-9.eE+-]+)")
+CHECK_CAP = re.compile(r"--preflight-cap-seconds(?:=|\s+)['\"]?([0-9.eE+-]+)")
+# So another command's flags, on a later line or after a separator, can't set the check's.
+INVOCATION_END = re.compile(r"(?<![\\`])\n|&&|\|\||;|\|")
+
+
 class Step:
-    def __init__(self, tool: str, what: str, helper: bool, at: datetime | None, identity: str | None):
+    def __init__(self, tool: str, what: str, helper: bool, at: datetime | None, identity: str | None,
+                 command: str | None = None, timeout: float | None = None):
         self.tool, self.what, self.helper, self.at, self.identity = tool, what, helper, at, identity
+        self.command, self.timeout_ms = command, timeout
 
     def text(self) -> str:
         return f"{self.tool}: {self.what}" if self.what else self.tool
@@ -117,7 +138,9 @@ class Log:
 
     Each read opens, reads and closes the file. ``form`` is the attempt's ``source_format``, which the launcher
     names as it starts the attempt; a record that names none is read by its first record rather than refused, so
-    a log from a writer that records no format still shows its steps if it is Claude's stream form.
+    a log from a writer that records no format still shows its steps if it is Claude's stream form or Codex's.
+    A Codex builder's log is read through ``codex_log``, so its steps print as a Claude builder's do and quiet
+    counts from its last step, reply or reviewer decision (lib/DESIGN.md#a-codex-builder).
     """
 
     def __init__(self, path, form: str | None = None):
@@ -127,7 +150,8 @@ class Log:
         self.seen: set[str] = set()
         self.finished: set[str] = set()
         self.activity: datetime | None = None
-        self.readable = None if form is None else form == CLAUDE_FORM
+        self.readable = None if form is None else form in (CLAUDE_FORM, codex_log.FORM)
+        self.codex = codex_log.Reader() if form == codex_log.FORM else None
 
     def read(self) -> list[Step]:
         """The steps appended since the last read; OSError when the file can't be read."""
@@ -148,9 +172,24 @@ class Log:
             except ValueError:
                 record = None
             if self.readable is None:
-                self.readable = isinstance(record, dict) and record.get("type") in CLAUDE_TYPES
+                if codex_log.is_codex_record(record):
+                    self.codex = codex_log.Reader()
+                self.readable = self.codex is not None or (
+                    isinstance(record, dict) and record.get("type") in CLAUDE_TYPES)
             if self.readable and isinstance(record, dict):
-                new.extend(self._record(record))
+                new.extend(self._codex(record) if self.codex is not None else self._record(record))
+        if self.codex is not None:
+            self.finished = self.codex.finished
+            # An activity carried from an earlier attempt stands until this log shows a later one.
+            if self.codex.activity is not None and (self.activity is None or self.codex.activity > self.activity):
+                self.activity = self.codex.activity
+        return new
+
+    def _codex(self, record: dict) -> list[Step]:
+        # Its command goes with it, so a check it runs is read as one; Codex's log names no command timeout.
+        new = [Step(step.tool, _one_line(step.what), False, step.at, step.identity, step.command)
+               for step in self.codex.feed(record)]
+        self.steps.extend(new)
         return new
 
     def _record(self, record: dict) -> list[Step]:
@@ -177,8 +216,12 @@ class Log:
                 continue
             if identity is not None:
                 self.seen.add(identity)
-            step = Step(str(block.get("name") or "tool"), _what(block.get("input")),
-                        record.get("parent_tool_use_id") is not None, at, identity)
+            tool, tool_input = str(block.get("name") or "tool"), block.get("input")
+            shell = tool in SHELL_TOOLS and isinstance(tool_input, dict)
+            command = tool_input.get("command") if shell and isinstance(tool_input.get("command"), str) else None
+            timeout = _number(tool_input.get("timeout")) if shell else None
+            step = Step(tool, _what(tool_input), record.get("parent_tool_use_id") is not None, at, identity,
+                        command, timeout)
             self.steps.append(step)
             new.append(step)
         return new
@@ -299,8 +342,8 @@ def reading(launch: Launch, now: datetime) -> dict[str, object]:
     """The facts the wait's status line and the "with builder" decision both show, from one read of the records.
 
     Running time is counted to the run's completion where it completed; quiet is since the log's latest
-    assistant or user record, when the builder last began or finished a step or wrote a reply, never the log's
-    last write, which heartbeats keep fresh.
+    assistant or user record, when the builder last began or finished a step or wrote a reply (for a Codex
+    builder, also when its reviewer judged a step), never the log's last write, which heartbeats keep fresh.
     """
     end = _moment(launch.run.get("completed_at")) or now
     started = launch.started
@@ -330,6 +373,62 @@ def reading(launch: Launch, now: datetime) -> dict[str, object]:
     }
 
 
+def _flag(pattern: re.Pattern, invocation: str) -> float | None:
+    """The flag's last value in the invocation, as the entrance's argument parser keeps the last."""
+    found = pattern.findall(invocation)
+    try:
+        return _number(float(found[-1])) if found else None
+    except ValueError:
+        return None
+
+
+def check_of(command: str | None) -> dict | None:
+    found = CHECK.search(command or "")
+    if found is None:
+        return None
+    rest = command[found.end():]
+    end = INVOCATION_END.search(rest)
+    invocation = rest[:end.start()] if end else rest
+    limit = _flag(CHECK_LIMIT, invocation) or lifecycle.DEFAULT_STAGE_TIMEOUT_SECONDS
+    cap = _flag(CHECK_CAP, invocation) or lifecycle.PREFLIGHT_CAP_SECONDS
+    return {"stage": found.group(1), "limit_seconds": limit,
+            "latest_return_seconds": cap + limit + lifecycle.cleanup_reserve(limit)}
+
+
+def _unfinished(log: Log, step: Step) -> bool:
+    return step.identity is not None and step.identity not in log.finished and step.at is not None
+
+
+def running(launch: Launch, now: datetime) -> dict | None:
+    log = launch.log
+    last = next((step for step in reversed(log.steps) if not step.helper), None) if log else None
+    # A stopped builder's step isn't running, whatever its log last said.
+    if last is None or not _unfinished(log, last) or launch.completed or launch.stopped():
+        return None
+    held = launch.run.get("lease") if isinstance(launch.run.get("lease"), dict) else {}
+    awake, started = _number(held.get("awake_seconds_run")), launch.builder_started
+    # Understated, never overstated, so a sleep never makes a working step stuck.
+    standby = max(0.0, (now - started).total_seconds() - awake) if awake is not None and started else 0.0
+
+    def ran(step: Step) -> dict:
+        wall = max(0, int((now - step.at).total_seconds()))
+        return {"running_seconds": wall, "awake_running_seconds": max(0, int(wall - standby))}
+    given = last.timeout_ms / 1000 if last.timeout_ms is not None else None
+    value = {"step": last.text(), **ran(last), "timeout_seconds": given, "check": None}
+    check = check_of(last.command)
+    if check is not None:
+        value["check"] = {**check, **ran(last)}
+    else:
+        # The builder waits on one step at a time, so a helper's running check begun inside it is what it waits on.
+        helped = next((step for step in reversed(log.steps) if step.helper and step.at is not None
+                       and step.at >= last.at and _unfinished(log, step) and check_of(step.command)), None)
+        if helped is not None:
+            value["check"] = {**check_of(helped.command), **ran(helped), "helper": True}
+    if last.tool in SHELL_TOOLS and given is None:
+        value["timeout_seconds"], value["timeout_default"] = DEFAULT_COMMAND_SECONDS, True
+    return value
+
+
 def read_once(pointer: dict, now: datetime | None = None) -> dict[str, object]:
     """``reading`` of a live launch from one read of its records, or ``reading_error`` saying what couldn't be read."""
     launch = Launch(pointer)
@@ -341,6 +440,29 @@ def read_once(pointer: dict, now: datetime | None = None) -> dict[str, object]:
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return {"reading_error": f"{exc}"}
     return reading(launch, now or datetime.now(timezone.utc))
+
+
+def reviewer_line(launch: Launch) -> str | None:
+    """The check-in's line on Codex's own reviewer, its approvals and declines since the launch began; None for a
+    builder whose log isn't Codex's, which has no such reviewer.
+
+    The launch's current log is the one already read; an earlier attempt's Codex log is read whole here, since a
+    retry starts a new log and its reviewer decisions still count. Design: lib/DESIGN.md#a-codex-builder
+    """
+    log = launch.log
+    if log is None or log.codex is None:
+        return None
+    attempts = launch.run.get("attempts") if isinstance(launch.run.get("attempts"), list) else []
+    every = codex_log.Reader()
+    for attempt in attempts:
+        if (isinstance(attempt, dict) and attempt.get("stdout") and Path(attempt["stdout"]) != log.path
+                and attempt.get("source_format") == codex_log.FORM):
+            try:
+                every.reviews.extend(codex_log.read(Path(attempt["stdout"]).read_bytes()).reviews)
+            except OSError:
+                pass  # A log since removed has no decisions left to count.
+    every.reviews.extend(log.codex.reviews)
+    return codex_log.review_summary(every)
 
 
 def _span(seconds) -> str:

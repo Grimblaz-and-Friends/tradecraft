@@ -1,4 +1,7 @@
-"""One owned native Codex turn, with explicit RPC and turn attribution."""
+"""One owned native Codex turn, with explicit RPC and turn attribution.
+
+A builder's turn also names its sandbox's writable root and its approver here. Design: lib/DESIGN.md#a-codex-builder
+"""
 from __future__ import annotations
 
 import json
@@ -10,7 +13,11 @@ import implementer_environment as environments
 from implementer_policy import DISCOVERY_PROBE_SECONDS, FEATURES, PreparationError, restriction_config
 
 
-def command(executable, pytest_overrides, *, artifact=False):
+SANDBOX = "workspace-write"
+APPROVER = "auto_review"
+
+
+def command(executable, pytest_overrides, *, artifact=False, writable_roots=None):
     argv = [*executable, "app-server", "--stdio"]
     for feature in FEATURES:
         argv.extend(("--disable", feature))
@@ -22,7 +29,22 @@ def command(executable, pytest_overrides, *, artifact=False):
                          "sandbox_workspace_write.exclude_slash_tmp=true",
                          "sandbox_workspace_write.exclude_tmpdir_env_var=true"):
             argv.extend(("-c", override))
+    if writable_roots:
+        # A builder's checks write their records in the dispatch store, so that one folder is named and nothing
+        # else; any other write outside the tree goes to Codex's reviewer. Design: lib/DESIGN.md#a-codex-builder
+        argv.extend(("-c", "sandbox_workspace_write.writable_roots="
+                     + json.dumps([_forward(root) for root in writable_roots])))
     return argv
+
+
+def _forward(path) -> str:
+    # A TOML string reads a backslash as an escape, so the path is written with forward slashes.
+    return str(path).replace("\\", "/")
+
+
+def stretch_sandbox(store) -> dict[str, object]:
+    """The `sandbox` block a Codex builder's request record carries: its mode, the roots named, its approver."""
+    return {"mode": SANDBOX, "writable_roots": [_forward(store)], "approver": APPROVER}
 
 
 def encode(value):
@@ -87,6 +109,7 @@ class NativeTurn:
         self.error = ""
         self.completed = False
         self.final_message = None
+        self.client_request = None
         self.token_usage = None
         self.events = []
         self.next_refresh = 0
@@ -141,6 +164,7 @@ class NativeTurn:
         if method and "id" in event:
             self.send({"id": event["id"], "error": {"code": -32601,
                 "message": "tradecraft builder does not support person-required client requests"}})
+            self.client_request = method
             self.fail("unsupported native client request: " + method)
             return
         if "id" in event:
@@ -158,8 +182,8 @@ class NativeTurn:
             if requested == "initialize":
                 self.send({"method": "initialized", "params": {}})
                 params = {"cwd": str(self.cwd), "model": self.args.model,
-                    "approvalPolicy": "on-request", "approvalsReviewer": "auto_review",
-                    "sandbox": "workspace-write", "config": self.intent["thread_config"]}
+                    "approvalPolicy": "on-request", "approvalsReviewer": APPROVER,
+                    "sandbox": SANDBOX, "config": self.intent["thread_config"]}
                 if self.args.resume:
                     params["threadId"] = self.args.resume
                 self.request("thread/resume" if self.args.resume else "thread/start", params)
