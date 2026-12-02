@@ -163,7 +163,11 @@ class Transcript:
         at = instant(event.get("timestamp"))
         self.active(at)
         parent = event.get("parent_tool_use_id")
-        for block in objects(obj(event.get("message")).get("content")):
+        message = obj(event.get("message"))
+        model = message.get("model")
+        if kind == "assistant" and isinstance(parent, str) and isinstance(model, str) and model:
+            self.state.setdefault("helper_models", {})[parent] = model
+        for block in objects(message.get("content")):
             shape = block.get("type")
             if kind == "assistant" and shape in {"text", "thinking"}:
                 self.append("reply" if shape == "text" else "thinking", at, parent,
@@ -475,6 +479,7 @@ def match_seats(store, pointer, rows, cache, now):
 def conversation(log, checks=None):
     children = {}
     reviews = {}
+    helper_models = log.get("helper_models", {})
     for row in log.get("rows", []):
         children.setdefault(row["parent"], []).append(row)
     for review in log.get("reviews", []):
@@ -489,9 +494,10 @@ def conversation(log, checks=None):
                 tool_id = row["tool_id"]
                 nested = list((checks or {}).get(row["id"], []))
                 if tool_id is not None and children.get(tool_id) and tool_id != parent:
+                    model = helper_models.get(tool_id) or obj(row.get("argument")).get("model") or "unknown model"
+                    state = "ended" if "result" in row else "running"
                     nested.insert(0, {"id": row["id"] + "/helper", "kind": "conversation",
-                                      "label": f"Helper | Claude | {row['tool']} | "
-                                               + ("ended" if "result" in row else "running"),
+                                      "label": one_line(f"{row['tool']} helper | Claude | {model} | {state}"),
                                       "children": arrange(tool_id)})
                 row["children"] = nested
                 row["reviews"] = reviews.get(tool_id, [])
@@ -522,28 +528,36 @@ def edit_diff(argument):
         new = argument.get("content")
     if not isinstance(new, str):
         return ""
-    return "\n".join(difflib.unified_diff((old or "").splitlines(), new.splitlines(),
+    before = old.splitlines() if isinstance(old, str) else []
+    return "\n".join(difflib.unified_diff(before, new.splitlines(),
                                          fromfile=path, tofile=path, lineterm=""))
 
 
+def text_width(text):
+    # The renderer counts JavaScript string units, including both halves of an astral character.
+    return len(text.encode("utf-16-le", errors="surrogatepass")) // 2
+
+
 def abbreviate(text, allowance):
-    if len(text) <= allowance:
+    if text_width(text) <= allowance:
         return text
     lines = text.splitlines(keepends=True)
     edge = max(0, (allowance - 100) // 2)
     head, tail = [], []
     remaining = edge
     for line in lines:
-        if len(line) > remaining:
+        width = text_width(line)
+        if width > remaining:
             break
         head.append(line)
-        remaining -= len(line)
+        remaining -= width
     remaining = edge
     for line in reversed(lines[len(head):]):
-        if len(line) > remaining:
+        width = text_width(line)
+        if width > remaining:
             break
         tail.append(line)
-        remaining -= len(line)
+        remaining -= width
     omitted = len(lines) - len(head) - len(tail)
     return "".join(head) + f"\n... {omitted} lines omitted ...\n" + "".join(reversed(tail))
 
@@ -552,15 +566,20 @@ def split_replies(rows, budget):
     # Page breaks can only split a reply that would exhaust its entire conversation window.
     limit = budget - 400
     for row in rows:
-        if row["kind"] != "reply" or len(row["text"]) <= limit:
+        if row["kind"] != "reply" or text_width(row["text"]) <= limit:
             yield row
             continue
         pending = row["text"]
         part = 0
         while pending:
             end = len(pending)
-            if end > limit:
-                end = pending.rfind("\n", 0, limit) + 1 or limit
+            if text_width(pending) > limit:
+                # Slicing encoded units can split a surrogate pair. Put both halves on the next page.
+                head = pending.encode("utf-16-le", errors="surrogatepass")[:limit * 2]
+                if 0xD800 <= int.from_bytes(head[-2:], "little") <= 0xDBFF:
+                    head = head[:-2]
+                split = len(head.decode("utf-16-le", errors="surrogatepass"))
+                end = pending.rfind("\n", 0, split) + 1 or split
             yield dict(row, id=f"{row['id']}/part/{part}", text=pending[:end], continued=True)
             pending = pending[end:]
             part += 1
@@ -568,9 +587,9 @@ def split_replies(rows, budget):
 
 def draw_cost(row):
     # Reserve space for UI labels, page controls, and code/result state around each payload.
-    cost = 130 + sum(len(row.get(key) or "") for key in (
+    cost = 130 + sum(text_width(row.get(key) or "") for key in (
         "text", "at", "tool", "label", "command", "diff", "reason", "state", "decision"))
-    cost += len(obj(row.get("result")).get("text", ""))
+    cost += text_width(obj(row.get("result")).get("text", ""))
     cost += sum(draw_cost(child) for child in row.get("children", []))
     cost += sum(draw_cost(child) for child in obj(row.get("window")).get("entries", []))
     return cost

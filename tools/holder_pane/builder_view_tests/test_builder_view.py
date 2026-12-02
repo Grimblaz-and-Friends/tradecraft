@@ -189,8 +189,9 @@ def test_growing_log_keeps_prose_thinking_unique_steps_and_late_results(store):
 @pytest.mark.parametrize("format", [pane.CLAUDE, pane.CODEX, None, "unsupported"])
 def test_check_transcript_is_under_its_step_and_other_bundles_are_untouched(store, format):
     store.start()
-    store.append(assistant(step("helper", "Agent", prompt="delegate")),
-                 reply("Helper replied", t=2, parent="helper"),
+    helper_reply = reply("Helper replied", t=2, parent="helper")
+    helper_reply["message"]["model"] = "helper-model"
+    store.append(assistant(step("helper", "Agent", prompt="delegate")), helper_reply,
                  assistant(step("check", "Bash", command="python -B 'D:/tools/lib/work.py' run cold-reader --issue 1042"), t=2),
                  finish("check", "Seat returned", t=8))
     if format == pane.CODEX:
@@ -207,7 +208,9 @@ def test_check_transcript_is_under_its_step_and_other_bundles_are_untouched(stor
     store.seat(reply("Another builder's run"), identity="e" * 32, origin="f" * 32)
     watched = files(store.root)
     helper, check = entries(store.read(everything=True))
-    assert helper["children"][0]["window"]["entries"][0]["text"] == "Helper replied"
+    nested_helper, = helper["children"]
+    assert "Claude | helper-model | running" in nested_helper["label"]
+    assert nested_helper["window"]["entries"][0]["text"] == "Helper replied"
     child, = check["children"]
     if format == "unsupported":
         assert "unsupported log form" in child["label"] and "window" not in child
@@ -322,7 +325,7 @@ def test_pages_keep_every_reply_and_check_within_budget_and_hold_the_earlier_cur
     store.start()
     cmd = assistant(step("check", command="python lib/work.py run cold-reader"), t=1)
     many = [f"{i:04d} " + "body " * (20 + i % 7) for i in range(2200)]
-    huge = "".join(f"{i:04d} " + "whole line " * 100 + "\n" for i in range(128))
+    huge = "".join(f"{i:04d} " + ("whole line " + chr(0x1F4D6)) * 100 + "\n" for i in range(128))
     store.append(*(reply(text) for text in many), reply(huge), cmd,
                  finish("check", "output line\n" * 3500, t=8))
     store.seat(*(reply(f"Check {i:04d} " + "evidence " * 20) for i in range(2050)))

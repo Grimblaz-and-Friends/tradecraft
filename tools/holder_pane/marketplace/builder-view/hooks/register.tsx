@@ -41,7 +41,7 @@ function stripText(view: View | null, now: number) {
 type RefreshState = {
   cancel?: () => void
   timerSeconds?: number
-  visible: boolean
+  visibleDispatch?: string | null
   serial: Promise<void>
 }
 
@@ -60,10 +60,10 @@ function refresh($: Engine, state: RefreshState, reopen = false) {
       if (ran.exitCode !== 0 || ran.isStdoutTruncated) throw new Error('Could not read the builder log')
       const view: View = JSON.parse(ran.stdout)
       await update($, answer, () => view)
-      if (reopen || (!state.visible && view.running)) {
+      if (reopen || (view.running && state.visibleDispatch !== view.dispatch)) {
         const title = view.strip ? `Builder ${view.strip.change}` : 'Builder'
         await $.ui.open({ id: PANE, title })
-        state.visible = true
+        state.visibleDispatch = view.dispatch
       }
       if (!view.running || state.timerSeconds !== view.poll_seconds) {
         state.cancel?.()
@@ -82,7 +82,7 @@ function refresh($: Engine, state: RefreshState, reopen = false) {
 }
 
 export const register: Register = on => {
-  const state: RefreshState = { visible: false, serial: Promise.resolve() }
+  const state: RefreshState = { serial: Promise.resolve() }
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: PANE, description: 'Show the builder log pane' })
