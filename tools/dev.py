@@ -122,7 +122,7 @@ def run_checks(root: Path, python: Path, action: str, extra: list[str]) -> int:
             return result
         # Design: tools/holder_pane/README.md#builder-view
         return subprocess.run(
-            [str(python), "-m", "pytest", *CHECKER", "tools/holder_pane/builder_view_tests", "-q"],
+            [str(python), "-m", "pytest", *CHECKER, "tools/holder_pane/builder_view_tests", "-q"],
             cwd=root, env=env,
         ).returncode
 
