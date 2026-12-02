@@ -91,6 +91,16 @@ def cleanup_reserve(allotted):
     return min(60.0, max(MINIMUM_CLEANUP_RESERVE_SECONDS, allotted / 10))
 
 
+def longest_limit(seconds):
+    """The largest whole limit whose time and reserve fit in SECONDS, or None when none does: the inverse of
+    `cleanup_reserve` added to its allotment, which rises with the allotment. The answer lies on one of the
+    reserve's three pieces, so the largest candidate that fits is it."""
+    fitting = [whole for whole in (math.floor(limit) for limit in (
+        seconds - 60.0, seconds * 10 / 11, seconds - MINIMUM_CLEANUP_RESERVE_SECONDS))
+        if whole > 0 and whole + cleanup_reserve(whole) <= seconds]
+    return max(fitting) if fitting else None
+
+
 class Deadline:
     """A run's time in two phases: the entrance's capped work, then the recipient's window.
 
