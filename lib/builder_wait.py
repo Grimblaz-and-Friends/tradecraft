@@ -110,16 +110,16 @@ def _one_line(text: str) -> str:
     return text if len(text) <= WHAT_LIMIT else text[:WHAT_LIMIT - 3] + "..."
 
 
-# Claude's shell tools, whose input carries a command and the timeout the builder gave it, in milliseconds.
+# Only Claude's shell tools name a timeout; a Codex step's log names none.
 SHELL_TOOLS = ("Bash", "PowerShell")
-# A shell command's own bound when the builder gives none: Claude's two-minute default.
+# What Claude's shell gives a command whose call names no timeout.
 DEFAULT_COMMAND_SECONDS = 120.0
-# The entrance's check, recognised from the command that runs it, and the flags that set its own limit and cap.
+# Known by the command that runs it, so a check-in reads no stage's records to tell a check.
 CHECK = re.compile(r"work\.py['\"]?\s+run\s+([a-z][a-z-]*)")
-# A flag's whole value, as the entrance's float parser reads it, an exponent included.
+# Read as the entrance's float parser reads it, so an exponent doesn't cut the figure short.
 CHECK_LIMIT = re.compile(r"--timeout-seconds(?:=|\s+)['\"]?([0-9.eE+-]+)")
 CHECK_CAP = re.compile(r"--preflight-cap-seconds(?:=|\s+)['\"]?([0-9.eE+-]+)")
-# Where the check's own invocation ends: a line not continued, or a shell's next command.
+# So another command's flags, on a later line or after a separator, can't set the check's.
 INVOCATION_END = re.compile(r"(?<![\\`])\n|&&|\|\||;|\|")
 
 
@@ -127,8 +127,7 @@ class Step:
     def __init__(self, tool: str, what: str, helper: bool, at: datetime | None, identity: str | None,
                  command: str | None = None, timeout: float | None = None):
         self.tool, self.what, self.helper, self.at, self.identity = tool, what, helper, at, identity
-        # A shell step's whole command and the timeout its input gave, in milliseconds, or None.
-        self.command, self.timeout = command, timeout
+        self.command, self.timeout_ms = command, timeout
 
     def text(self) -> str:
         return f"{self.tool}: {self.what}" if self.what else self.tool
@@ -384,15 +383,10 @@ def _flag(pattern: re.Pattern, invocation: str) -> float | None:
 
 
 def check_of(command: str | None) -> dict | None:
-    """The entrance's check a shell command runs, with its own limit and latest return, or None for any other.
-
-    A check stops at its own limit, which its command's flags set or the stage's default fills, and returns by its
-    cap plus that limit plus its reserve. Design: lib/DESIGN.md#the-builder-route
-    """
+    """The entrance's check a shell command runs, with its own limit and latest return, or None for any other."""
     found = CHECK.search(command or "")
     if found is None:
         return None
-    # Flags are read from the check's own invocation, so another command on its line can't set them.
     rest = command[found.end():]
     end = INVOCATION_END.search(rest)
     invocation = rest[:end.start()] if end else rest
@@ -407,32 +401,28 @@ def _unfinished(log: Log, step: Step) -> bool:
 
 
 def running(launch: Launch, now: datetime) -> dict | None:
-    """The builder's own last step while it has not returned: what it is, how long it has run and the time it was
-    given; None once it has returned, before any step, or once the launch completed or its launcher stopped, since
-    a stopped builder's step isn't running. A helper's step is the helper's, so the builder's own last step is read
-    past it, but a check a helper runs inside that step is the check it waits on.
-
-    Each running time is also given less the standby since the builder started, the wall time its lease's awake
-    clock didn't count, so a step a sleep interrupted is never judged by time it didn't run; a launch whose record
-    names no awake time is judged by the wall. Design: lib/DESIGN.md#the-builder-route
-    """
+    """The builder's own last step while it has not returned, past any helper's; None once it returned, or once
+    the launch completed or its launcher stopped, since a stopped builder's step isn't running."""
     log = launch.log
     last = next((step for step in reversed(log.steps) if not step.helper), None) if log else None
     if last is None or not _unfinished(log, last) or launch.completed or launch.stopped():
         return None
     held = launch.run.get("lease") if isinstance(launch.run.get("lease"), dict) else {}
     awake, started = _number(held.get("awake_seconds_run")), launch.builder_started
+    # All standby since the start, before the step's too: the step's awake time is understated, never overstated,
+    # so a sleep never makes a working step stuck.
     standby = max(0.0, (now - started).total_seconds() - awake) if awake is not None and started else 0.0
 
     def ran(step: Step) -> dict:
         wall = max(0, int((now - step.at).total_seconds()))
         return {"running_seconds": wall, "awake_running_seconds": max(0, int(wall - standby))}
-    given = last.timeout / 1000 if last.timeout is not None else None
+    given = last.timeout_ms / 1000 if last.timeout_ms is not None else None
     value = {"step": last.text(), **ran(last), "timeout_seconds": given, "check": None}
     check = check_of(last.command)
     if check is not None:
         value["check"] = {**check, **ran(last)}
     else:
+        # The builder waits on one step at a time, so a helper's running check begun inside it is what it waits on.
         helped = next((step for step in reversed(log.steps) if step.helper and step.at is not None
                        and step.at >= last.at and _unfinished(log, step) and check_of(step.command)), None)
         if helped is not None:

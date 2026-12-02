@@ -144,7 +144,7 @@ def test_the_launchers_first_write_never_undoes_a_holders(tmp_path):
     assert lease.read(path)["action"] == "renew" and lease.read(path)["sequence"] == 1
 
 
-def test_1059_the_block_carries_a_command_figure_and_an_older_block_reads_as_its_lease():
+def test_the_block_carries_a_command_figure_and_one_without_it_reads_as_its_lease():
     assert lease.block() == {"schema": 1, "seconds": 7200.0, "check_in_seconds": 3000.0, "command_seconds": 86400.0}
     assert lease.of({"handoff": {"lease": lease.block()}})["command_seconds"] == 86400.0
     assert lease.of({"handoff": {"lease": lease.block(40, 10, 30)}})["command_seconds"] == 30.0
@@ -221,7 +221,7 @@ def test_an_unrenewed_lease_lapses_and_its_launcher_stops_the_builder(job, monke
     assert logged["lease"]["renewals"] == 0 and logged["lease"]["awake_seconds_left"] == 0
     request = json.loads(implementer.records.sidecar(args.output, ".request.json").read_bytes())
     assert "under a lease of 3 seconds" in request["launch_controls"]["notice"]
-    # The builder's one command runs for the lease block's command figure, a day, not the lease (#1059).
+    # The builder's one command runs for the lease block's command figure, not the lease.
     ceiling = math.floor(lease.of(request)["command_seconds"] * 1000)
     assert ceiling == 86_400_000 and request["launch_controls"]["command_ceiling_ms"] == ceiling
     assert json.loads((args.root / "seen-claude.json").read_bytes())["command_ceiling"] == str(ceiling)

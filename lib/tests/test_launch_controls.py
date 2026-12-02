@@ -170,7 +170,7 @@ def test_R2_1_ceiling_follows_the_allocation_and_overrides_the_parent(allocation
     assert controls["disallowed_tools"] == list(EXCLUDED)
 
 
-def test_1059_a_leased_builders_command_figure_is_set_apart_from_its_allocation():
+def test_a_leased_builders_command_figure_is_set_apart_from_its_allocation():
     """The ceiling, environment and controls take the command figure where given; with none they are the base's."""
     assert lifecycle.claude_command_ceiling_ms(7200) == 7_200_000
     assert lifecycle.claude_command_ceiling_ms(7200, 86400) == 86_400_000
@@ -184,7 +184,7 @@ def test_1059_a_leased_builders_command_figure_is_set_apart_from_its_allocation(
         900, b"n", disallowed=EXCLUDED, command_seconds=None)
 
 
-def test_1059_a_leased_builders_notice_names_the_day_who_may_use_it_and_what_a_check_needs():
+def test_a_leased_builders_notice_names_the_day_who_may_use_it_and_what_a_check_needs():
     notice = lifecycle.claude_launch_notice(7200, leased=True, command_seconds=86400).decode("utf-8")
     assert "up to 86400 seconds (86400000 ms), a day, set apart from your lease" in notice
     assert "Only the entrance's checks (`work.py run ...`) are given a Bash timeout longer than the lease" in notice
@@ -199,7 +199,7 @@ def test_1059_a_leased_builders_notice_names_the_day_who_may_use_it_and_what_a_c
 
 
 @pytest.mark.parametrize("allocation", [60, 900, 7200, 899.9876])
-def test_1059_a_notice_without_a_lease_is_the_bases(allocation):
+def test_a_notice_without_a_lease_is_the_bases(allocation):
     notice = lifecycle.claude_launch_notice(allocation)
     ceiling = math.floor(allocation * 1000)
     seconds = f"{ceiling / 1000:.3f}".rstrip("0").rstrip(".")

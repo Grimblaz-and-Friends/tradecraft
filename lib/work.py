@@ -12803,29 +12803,30 @@ def _holding_launch_request(builder: dict) -> dict:
     return record
 
 
-def check_outlasts(latest_return_seconds: float, cap_seconds: float, ceiling_ms: int) -> dict | None:
-    """Whether a builder's check would outlast its one-command limit: None where it fits, else the refusal's facts.
+def check_outlasts(latest_return_seconds: float, cap_seconds: float, ceiling_ms: int,
+                   spent_seconds: float = 0.0) -> dict | None:
+    """None where the check fits, else the refusal's facts; SPENT_SECONDS is the run's time before the check's cap.
 
-    The shell cuts a command at that limit, so a check whose latest return falls past it is found only at the
-    end of its whole run; refused at its window it costs seconds. Design: lib/DESIGN.md#the-builder-route
+    The shell would cut it only at the end of its whole run, with nothing posted.
+    Design: lib/DESIGN.md#the-builder-route
     """
     limit = ceiling_ms / 1000
     if latest_return_seconds <= limit:
         return None
     return {"command_limit_seconds": limit, "latest_return_seconds": latest_return_seconds,
-            "longest_timeout_seconds": lifecycle.longest_limit(limit - cap_seconds)}
+            "longest_timeout_seconds": lifecycle.longest_limit(limit - spent_seconds - cap_seconds)}
 
 
 def _builder_command_ceiling(*, say: bool = False) -> int | None:
-    """The one-command limit, in milliseconds, the holding launch recorded for this run's builder, or None.
+    """The holding launch's recorded one-command limit in milliseconds, or None; with SAY, says it wasn't read.
 
-    A hand-started builder's launch records no limit, and a record that can't be read gives none: the guard saves
-    a wasted run and is no authority, so the run goes on, and with SAY says so.
+    A record that can't be read gives none, since the guard saves a wasted run and is no authority over the run.
     """
     builder = builder_mode()
     if builder is None:
         return None
     try:
+        # The ceiling the launcher applied, as it recorded it; the environment isn't the entrance's to read.
         controls = _holding_launch_request(builder).get("launch_controls")
     except WorkError as exc:
         if say:
@@ -12851,8 +12852,6 @@ def _outlasting_detail(stage: str, found: dict, ceiling: int, what: str) -> str:
 
 
 def _refuse_outlasting_check(args: argparse.Namespace, window: dict) -> None:
-    """Refuse a launched builder's check too long for the one-command limit its launch recorded, before it makes
-    anything."""
     ceiling = _builder_command_ceiling(say=True)
     if ceiling is None:
         return
@@ -12864,14 +12863,13 @@ def _refuse_outlasting_check(args: argparse.Namespace, window: dict) -> None:
 
 
 def _later_reader_outlasts(deadline) -> str | None:
-    """Whether a later cold-reader launch, which takes the stage's whole limit from its own start, would end past
-    the builder's one-command limit counted from the run's call; the window checked the first launch only."""
+    """The refusal of a later cold-reader launch past the ceiling, counted from the run's call, or None."""
     ceiling = _builder_command_ceiling()
     opened = lifecycle.current_deadline()
     if ceiling is None or opened is None:
         return None
-    latest = (time.monotonic() - opened.started) + deadline.latest_return_seconds()
-    found = check_outlasts(latest, deadline.cap or 0.0, ceiling)
+    spent = time.monotonic() - opened.started
+    found = check_outlasts(spent + deadline.latest_return_seconds(), deadline.cap or 0.0, ceiling, spent)
     return None if found is None else _outlasting_detail(
         "cold-reader", found, ceiling, "a replacement reader launched now would return as late as")
 

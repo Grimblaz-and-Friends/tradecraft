@@ -572,7 +572,7 @@ def readings(write: bool) -> int:
     return 0
 
 
-# --- a leased builder's command figure, its length check and its running step (#1059) -------------------------
+# --- a leased builder's command figure, its length check and its running step --------------------------------
 
 def _leased_controls() -> tuple[bytes, dict]:
     """The notice and launch controls the launcher gives a leased Claude builder, from this tree's code."""
@@ -640,7 +640,6 @@ def check(folder: Path, timeout_seconds: str, cap_seconds: str | None) -> int:
         work._BUILDER.reset(token)
 
 
-# Each case: what it stands for, how long its step has run, the step's tool and input, and whether it returned.
 RUNNING_CASES = {
     "inside-a-long-check": (
         "the builder waits on a nine-hour check it gave a timeout to fit", 8 * 3600 + 20 * 60, "Bash",
@@ -657,7 +656,6 @@ RUNNING_CASES = {
 }
 
 
-# What each case's builder has pushed and posted since its launch began, which a restart's judgment reads.
 PROGRESS = {"inside-a-long-check": {"commits": 4, "checks": 2},
             "past-the-lease-in-a-command": {"commits": 3, "checks": 1},
             "last-step-returned": {"commits": 2, "checks": 0}}

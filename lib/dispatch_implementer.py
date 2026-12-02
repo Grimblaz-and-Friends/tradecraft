@@ -756,7 +756,7 @@ def run_implementer(args: argparse.Namespace) -> int:
             raise ImplementerError("a leased stretch takes no --timeout-seconds: its lease bounds it")
         if not math.isfinite(leased) or leased <= 0:
             raise ImplementerError("--lease-seconds must be finite and positive")
-        # The lease's length is the builder's allocation; its command ceiling is the lease block's own figure.
+        # The lease, not one command's limit, bounds the builder's run, so the lease is its allocation.
         args.timeout_seconds = leased
     if args.timeout_seconds is None:
         args.timeout_seconds = (lifecycle.DEFAULT_BUILD_TIMEOUT_SECONDS if args.stage in ("build", STRETCH)
@@ -904,8 +904,7 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
     if (recorded_lease or {}).get("seconds") != getattr(args, "lease_seconds", None):
         # The lease the wait and the holder read is the record's, so the launcher enforces that one alone.
         raise ImplementerError("a stretch's --lease-seconds must be the lease its handoff record carries")
-    # A leased builder's one command may run the block's command figure, set apart from the lease; every other
-    # launch's runs as long as the launch. Design: lib/DESIGN.md#the-builder-route
+    # Only a leased launch's ceiling is set apart from its time. Design: lib/DESIGN.md#the-builder-route
     command_seconds = recorded_lease["command_seconds"] if recorded_lease else None
     copy = metadata.get("artifact_copy")
     if args.stage == "artifact" and copy is None:

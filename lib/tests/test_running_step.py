@@ -56,10 +56,10 @@ def test_a_step_keeps_its_commands_whole_text_and_timeout_and_its_line_is_unchan
     running = launch(tmp_path, ("a", "Bash", {"command": CHECK + "\ngit status", "timeout": 30_000_000,
                                               "description": "Run use"}, False))
     step = running.log.steps[-1]
-    assert step.command == CHECK + "\ngit status" and step.timeout == 30_000_000
+    assert step.command == CHECK + "\ngit status" and step.timeout_ms == 30_000_000
     assert step.text() == "Bash: Run use"
     other = launch(tmp_path, ("b", "Read", {"file_path": "x.py", "timeout": 5}, False)).log.steps[-1]
-    assert other.command is None and other.timeout is None and other.text() == "Read: x.py"
+    assert other.command is None and other.timeout_ms is None and other.text() == "Read: x.py"
 
 
 @pytest.mark.parametrize("command, found", [

@@ -177,14 +177,8 @@ def floor_state(evaluation: dict | None) -> str:
 
 
 def stuck(running: dict | None, lease_seconds) -> str | None:
-    """What the stuck-step rule names: the builder's running step past its bound, or None.
-
-    A check stops at its own limit, so one still running past its latest return is stuck however its command was
-    bounded; any other step needs no longer than the lease, so one past it is stuck though its command's timeout
-    may run to a day. A check inside its latest return is never named, however long it has run, a check a helper
-    runs inside the builder's step included. Each is judged by its time less any standby, so a sleep never makes a
-    working step stuck. Design: lib/DESIGN.md#the-builder-route
-    """
+    """The builder's running step past its bound, or None: a check past its latest return, since the entrance stops
+    it at its limit, or another step past the lease, which nothing but a check should need."""
     if not running:
         return None
 
@@ -214,8 +208,6 @@ def names(found: list[dict], floor: str, previous_floor: str | None, running: di
 
 
 def _running_line(running: dict) -> str:
-    """The builder's own running step, how long it has run and the time it was given: a check's own limit and
-    latest return beside its command's timeout, else its command's timeout or the default."""
     given = running.get("timeout_seconds")
     timeout = ("no command timeout read" if given is None else f"command timeout {_span(given)}"
                + (" (the 2-minute default)" if running.get("timeout_default") else ""))

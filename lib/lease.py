@@ -23,9 +23,7 @@ SCHEMA = 1
 # holder's conversation stays cached, so a check-in reads it rather than rewriting it.
 LEASE_SECONDS = 7200.0
 CHECK_IN_SECONDS = 3000.0
-# A leased builder's one command may run a day, set apart from the lease: the lease stops a builder nobody
-# renews, and a check stops at its own limit, so a check longer than the lease can run to its end while a stuck
-# command still ends within the day. Design: lib/DESIGN.md#the-builder-route
+# Set apart from the lease, which still stops a builder nobody renews, so a check longer than the lease runs out.
 COMMAND_SECONDS = 86400.0
 LEASE_FILE = "lease.json"
 CHECK_IN_FILE = "check-ins.jsonl"
@@ -47,8 +45,7 @@ class LeaseError(ValueError):
 
 def block(seconds: float = LEASE_SECONDS, check_in_seconds: float = CHECK_IN_SECONDS,
           command_seconds: float = COMMAND_SECONDS) -> dict:
-    """The request record's lease: its length in awake time, the check-in interval in wall time, and the longest
-    one command of its builder may run."""
+    """The request record's lease, counted in awake time; its check-in interval in wall time."""
     return {"schema": SCHEMA, "seconds": float(seconds), "check_in_seconds": float(check_in_seconds),
             "command_seconds": float(command_seconds)}
 
@@ -62,7 +59,7 @@ def _positive(value) -> float | None:
 def of(request: dict | None) -> dict | None:
     """The launch's lease as its request record carries it, or None for a launch from before the lease.
 
-    A block written before the command figure was set apart from the lease reads with the lease's own length.
+    A block with no usable command figure reads with the lease's own length.
     """
     handoff = (request or {}).get("handoff")
     value = handoff.get("lease") if isinstance(handoff, dict) else None

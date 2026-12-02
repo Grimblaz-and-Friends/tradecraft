@@ -90,7 +90,7 @@ def test_a_builder_check_given_eight_hours_starts_under_a_day(tmp_path, monkeypa
 
 @pytest.mark.parametrize("flags, controls, longest", [
     (("--timeout-seconds", "86000"), leased_controls(), "85440"),
-    # A builder launched before the install keeps a two-hour limit, so a two-hour check can't fit it.
+    # A launch whose recorded ceiling is its lease can't fit a check given the lease's length.
     (("--timeout-seconds", "7200"), dispatch_lifecycle.claude_launch_controls(
         7200.0, b"n", disallowed=dispatch_lifecycle.CLAUDE_DISALLOWED_TOOLS), "6240"),
     (("--timeout-seconds", "85000", "--preflight-cap-seconds", "3600", "--preflight-cap-reason", "slow tree"),
@@ -148,6 +148,8 @@ def test_a_later_cold_reader_launch_is_bounded_by_the_time_the_run_has_spent(tmp
         detail = work._later_reader_outlasts(later)
     assert "a replacement reader launched now would return as late as" in detail
     assert "one-command limit of 86400 seconds" in detail
+    # What fits is what is left after the time already spent, not the whole limit.
+    assert "The longest --timeout-seconds that fits at this cap is 36440." in detail
     work._BUILDER.set(None)
     with lifecycle.deadline_scope(run):
         assert work._later_reader_outlasts(later) is None

@@ -65,10 +65,6 @@ def claude_terminal(raw):
     return result
 
 
-# Every Claude launch from either launcher runs with background work switched
-# off and one command allowed to run as long as the launch itself (#887), except
-# a leased builder's, whose one command may run for its lease block's command
-# figure, a day, set apart from the lease (Design: lib/DESIGN.md#the-builder-route).
 # The process environment wins over every settings source a launch reads, so
 # these overwrite any inherited value rather than defer to one.
 CLAUDE_BACKGROUND_SWITCH = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
@@ -84,7 +80,6 @@ NOT_COMPLETED = "not yet recorded: the launch has not completed"
 
 
 def claude_command_ceiling_ms(allocation_seconds, command_seconds=None):
-    """The longest one command may run, in milliseconds: the launch's time, or COMMAND_SECONDS where given."""
     return max(1, math.floor((allocation_seconds if command_seconds is None else command_seconds) * 1000))
 
 
@@ -95,19 +90,24 @@ def claude_launch_env(base, allocation_seconds, command_seconds=None):
     return env
 
 
-# A leased builder's notice says what its time is: a lease its holder renews, not a limit it runs out, and a
-# command figure set apart from it, which only the entrance's checks use past the lease.
+# Only checks need longer than the lease, and only they stop at their own limit.
 # Design: lib/DESIGN.md#the-builder-route
 LEASE_COMMAND_NOTICE = (
     "One command may run up to {command} seconds ({command_ms} ms){day}, set apart from your lease. Only the "
     "entrance's checks (`work.py run ...`) are given a Bash timeout longer than the lease; any other command keeps "
     "the 2-minute default or the timeout it needs, never more than the lease's {seconds} seconds ({lease_ms} ms). "
     "A check's command needs a Bash timeout of at least its --timeout-seconds plus its preflight cap ({cap} seconds "
-    "unless it declares one) plus {reserve} seconds, so at the default cap a check given --timeout-seconds 28800 "
-    "needs {example} ms; the check's first line, `work: window`, names the latest time it returns.\n")
+    "unless it declares one) plus {reserve} seconds, so at the default cap a check given --timeout-seconds "
+    "{example_limit} needs {example} ms; the check's first line, `work: window`, names the latest time it returns.\n")
 LEASE_NOTICE = ("You run under a lease of {seconds} seconds that your holder renews while you are healthy: you "
                 "are not stopped for time while you are making progress. A lease nobody renews still stops you, "
                 "and a command still running then stops with you.\n")
+
+
+# The notice calls this figure a day; any other is named by its seconds alone.
+DAY_MS = 86_400_000
+# A worked figure in the notice: a long check a plan might name, eight hours.
+EXAMPLE_CHECK_SECONDS = 28800
 
 
 def _figure(milliseconds):
@@ -115,7 +115,6 @@ def _figure(milliseconds):
 
 
 def claude_launch_notice(allocation_seconds, *, leased=False, command_seconds=None):
-    """What a Claude launch is told of its time; a leased builder's names its command figure and its lease."""
     ceiling = claude_command_ceiling_ms(allocation_seconds)
     opening = ("Launcher notice: background work is switched off in this session. A command that "
                "outlives its timeout is stopped and reported to you, and work still running when you "
@@ -128,9 +127,10 @@ def claude_launch_notice(allocation_seconds, *, leased=False, command_seconds=No
     # The most a check's cleanup reserve can be, so a timeout this long covers any check's.
     reserve = cleanup_reserve(math.inf)
     return (opening + LEASE_COMMAND_NOTICE.format(
-        command=_figure(command), command_ms=command, day=", a day" if command == 86_400_000 else "",
+        command=_figure(command), command_ms=command, day=", a day" if command == DAY_MS else "",
         seconds=_figure(ceiling), lease_ms=ceiling, cap=f"{PREFLIGHT_CAP_SECONDS:g}", reserve=f"{reserve:g}",
-        example=math.ceil((28800 + PREFLIGHT_CAP_SECONDS + reserve) * 1000))
+        example_limit=EXAMPLE_CHECK_SECONDS,
+        example=math.ceil((EXAMPLE_CHECK_SECONDS + PREFLIGHT_CAP_SECONDS + reserve) * 1000))
         + LEASE_NOTICE.format(seconds=_figure(ceiling))).encode("utf-8")
 
 
