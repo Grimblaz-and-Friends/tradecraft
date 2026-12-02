@@ -724,7 +724,7 @@ def test_released_changes_ride_the_run_record_and_the_entrance_reads_clear(home)
     release_fixture._upkeep(home)
     result = before.finish(60)
     assert kinds(result, home) == UPKEEP
-    assert release_fixture.entrance(home, result) == {"status": "clear", "state": "clear", "owed": []}
+    assert release_fixture.entrance(home.store, result) == {"status": "clear", "state": "clear", "owed": []}
     stored = json.loads((home.store / "launch.md.run.json").read_bytes())["launch_comparison"]
     assert stored["released"] == result["released"]
 
@@ -734,11 +734,11 @@ def test_a_record_from_before_still_holds_every_finding_until_an_account_counts(
     release_fixture._upkeep(home)
     old = release_fixture.recorded_before(before.finish(60))
     assert "released" not in old and len(old["findings"]) == len(UPKEEP)
-    reading = release_fixture.entrance(home, old)
+    reading = release_fixture.entrance(home.store, old)
     assert reading["status"] == "held" and sorted(reading["owed"]) == sorted(f["id"] for f in old["findings"])
     account = tuple({"id": f["id"], "party": "plugin-update", "basis": "the runtime's upkeep"}
                     for f in old["findings"])
-    assert release_fixture.entrance(home, old, account)["status"] == "clear"
+    assert release_fixture.entrance(home.store, old, account)["status"] == "clear"
 
 
 # --- The use session's fixture driver -------------------------------------------

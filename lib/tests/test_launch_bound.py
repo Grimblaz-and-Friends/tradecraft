@@ -53,9 +53,9 @@ def machine(tmp_path, monkeypatch):
             "own_request": own_request, "plugin": tmp_path / "plugin", **checkouts}
 
 
-def comparison(machine, holder=HOLDER):
+def comparison(machine, holder=HOLDER, *, launcher=None):
     (machine["plugin"]).mkdir(exist_ok=True)
-    value = launch_bound.Comparison(root=machine["own"], env={}, launcher_plugin=machine["plugin"],
+    value = launch_bound.Comparison(root=machine["own"], env={}, launcher_plugin=launcher or machine["plugin"],
                                     own_output=machine["own_request"].with_name("own.md"),
                                     own_request=machine["own_request"], holder_session_id=holder,
                                     dispatch_id=OWN)
@@ -96,6 +96,8 @@ def test_ac7_every_covered_item_is_found(machine):
     before = comparison(machine)
     home = machine["home"]
     (home / ".tradecraft" / "implementer-vendor").write_bytes(b"codex\n")
+    (home / ".tradecraft" / "cloud-builds.json").write_bytes(b"{}")
+    (home / ".tradecraft" / "keep-warm.json").write_bytes(b"{}")
     (home / ".tradecraft" / "model-rulings.json").write_bytes(b"{}")
     (home / ".claude" / "settings.json").write_bytes(b'{"x": 1}')
     (home / ".claude" / "CLAUDE.md").write_bytes(b"# changed\n")
@@ -110,14 +112,14 @@ def test_ac7_every_covered_item_is_found(machine):
     result = before.finish(60)
     assert result["status"] == "findings"
     assert {("switch", "implementer-vendor", "modified"), ("rulings", "model-rulings.json", "added"),
+            ("cloud-switch", "cloud-builds.json", "added"), ("keep-warm-switch", "keep-warm.json", "added"),
             ("claude-settings", "settings.json", "modified"), ("claude-md", "CLAUDE.md", "modified"),
             ("plugins", "plugin.json", "modified"), ("plugins", "added.py", "added"),
             ("dispatch-records", "done.md.run.json", "modified"),
             ("own-request", "own.md.request.json", "modified"),
-            ("checkout:" + str(machine["registered"]), "tracked.txt", "modified"),
             ("checkout:" + str(machine["holder"]), "new.txt", "added"),
             ("checkout:" + str(machine["main"]), "tracked.txt", "removed"),
-            ("registry", "own", "row-changed")} <= changes(result)
+            ("registry", "own", "row-changed")} == changes(result)
     assert len({f["id"] for f in result["findings"]}) == len(result["findings"])
 
 
@@ -148,11 +150,11 @@ def test_ac8_concurrent_run_nested_tree_git_and_own_root_are_not_flagged(machine
     result = before.finish(60)
     assert result["status"] == "clean", result["findings"]
     attributed = {(Path(a["path"]).name, a["to"]["dispatch_id"]) for a in result["attributed"]}
-    assert ("tracked.txt", "d" * 32) in attributed and ("registered", "d" * 32) in attributed
+    assert attributed == {("registered", "d" * 32)}
 
 
 def test_ac8_late_starting_run_is_attributed(machine):
-    before = comparison(machine)
+    before = comparison(machine, launcher=machine["registered"])
     bundle(machine, "late", dispatch="e" * 32, root=machine["registered"], holder=OTHER_HOLDER,
            opened=0, closed=None)
     (machine["registered"] / "tracked.txt").write_bytes(b"their edit")
@@ -174,8 +176,7 @@ def test_ac8_each_attribution_has_its_negative(machine, case):
         (machine["registered"] / "tracked.txt").write_bytes(b"late edit")
     result = before.finish(60)
     assert ("registry", "registered", "row-changed") in changes(result)
-    if case == "ended-before":
-        assert ("checkout:" + str(machine["registered"]), "tracked.txt", "modified") in changes(result)
+    assert all(entry["item"] == "registry" for entry in result["findings"])
 
 
 @pytest.mark.parametrize("elapsed, attributed", [(10, False), (3700, True)])
@@ -183,10 +184,10 @@ def test_ac8_a_hard_killed_run_is_live_only_up_to_its_last_checkpoint(machine, e
     # Launched an hour ago and never completed; its launcher is not active here.
     bundle(machine, "killed", dispatch="e" * 32, root=machine["registered"], holder=OTHER_HOLDER,
            opened=-3600, closed=None, elapsed=elapsed)
-    before = comparison(machine)
+    before = comparison(machine, launcher=machine["registered"])
     (machine["registered"] / "tracked.txt").write_bytes(b"a later edit")
     result = before.finish(60)
-    change = ("checkout:" + str(machine["registered"]), "tracked.txt", "modified")
+    change = ("launcher-plugin", "tracked.txt", "modified")
     if attributed:
         assert change not in changes(result)
         assert result["attributed"][0]["to"]["dispatch_id"] == "e" * 32
@@ -625,7 +626,7 @@ def test_984_ac11_the_allowance_is_two_minutes_unless_the_recording_window_is_ne
         return read_bytes(path)
 
     before = comparison(machine)
-    (machine["registered"] / "tracked.txt").write_bytes(b"changed")
+    (machine["main"] / "tracked.txt").write_bytes(b"changed")
     monkeypatch.setattr(Path, "read_bytes", counted)
     if scoped:
         deadline = launch_bound.lifecycle.Deadline(100, started=clock[0])
@@ -636,7 +637,7 @@ def test_984_ac11_the_allowance_is_two_minutes_unless_the_recording_window_is_ne
         result = before.finish(60)
         seconds, bound = launch_bound.COMPARING_SECONDS, "the comparison's own limit"
     assert seconds <= len(reads) <= seconds + 1
-    reason = _uncompared(result)["checkout:" + str(machine["registered"])]
+    reason = _uncompared(result)["checkout:" + str(machine["main"])]
     assert reason == f"comparison allowance ran out ({seconds:.1f}s, {bound}): 0 of 1 changes examined"
 
 

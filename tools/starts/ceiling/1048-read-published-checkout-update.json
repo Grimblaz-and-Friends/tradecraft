@@ -1,0 +1,10 @@
+{
+  "issue": 1048,
+  "amount": 42,
+  "reason": "the published-update fixture declares 12 starts for its shared repositories; test_git_reads_remote_ancestry_and_working_tree_and_index_changes declares 30 for Git's answers about the remote's default branch, ancestry, changed paths and dirty paths",
+  "owner_word": {
+    "quote": "affirm",
+    "time": "2026-12-02T04:10:58Z",
+    "where": "Start 1048, the affirmed implementation brief whose row 3 makes the affirmation the owner's word: https://github.com/Grimblaz-and-Friends/tradecraft/issues/1048#issuecomment-7334663117"
+  }
+}
