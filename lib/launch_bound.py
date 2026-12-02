@@ -1175,19 +1175,28 @@ def _dirty_update_paths(top: Path, end: float, head: str, paths: dict[str, str])
         raise ValueError("main checkout HEAD moved after the snapshot")
     dirty = {entry.split(" ", 8)[8] for entry in output if entry.startswith("1 ")}
     dirty.update(entry.split(" ", 10)[10] for entry in output if entry.startswith("u "))
+    tracked = {path_key(Path(path)): path for path, status in paths.items() if status != "D"}
     # A deleted file can give way to a directory that now has tracked descendants.
-    replacement_dirs = {parent.as_posix() for path, status in paths.items() if status != "D"
-                        for parent in Path(path).parents}
+    replacement_dirs = {path_key(parent) for path in tracked.values() for parent in Path(path).parents}
     for path, status in paths.items():
         if status != "D":
             continue
         _check(end)
         try:
-            mode = (top / path).lstat().st_mode
+            entry = (top / path).lstat()
         except (FileNotFoundError, NotADirectoryError):
             continue
-        if not (stat.S_ISDIR(mode) and path in replacement_dirs):
-            dirty.add(path)
+        key = path_key(Path(path))
+        if stat.S_ISDIR(entry.st_mode) and key in replacement_dirs:
+            continue
+        if replacement := tracked.get(key):
+            # A case-only rename can make both spellings refer to the same file on Windows.
+            try:
+                if os.path.samestat(entry, (top / replacement).lstat()):
+                    continue
+            except (FileNotFoundError, NotADirectoryError):
+                pass
+        dirty.add(path)
     return dirty.intersection(paths)
 
 

@@ -223,7 +223,7 @@ def test_the_entrance_holds_only_the_extra_file_after_an_update(layout, monkeypa
 
 
 @pytest.fixture(scope="module")
-@may_start(12)
+@may_start(13)
 def published(tmp_path_factory):
     return PublishedUpdate(tmp_path_factory.mktemp("published-update"))
 
@@ -237,7 +237,7 @@ def test_git_reads_remote_ancestry_and_working_tree_and_index_changes(published)
     assert ref == "refs/remotes/origin/main"
     reading = launch_bound._read_default_update(main, float("inf"), old, new, ref)
     assert reading == update_reading(before=old, after=new, tip=new, changed={
-        "obsolete/old.txt", "pkg/new.txt", "tracked.txt"})
+        "obsolete/old.txt", "pkg/new.txt", "tracked.txt", "Case.txt", "case.txt"})
 
     # Recreating an ignored deletion also diverges from the published tree.
     obsolete = main / "obsolete"
