@@ -1,5 +1,8 @@
 {
   "name": "tradecraft-holder-pane",
   "owner": { "name": "Grimblaz-and-Friends" },
-  "plugins": [{ "name": "holder-pane", "source": "./holder-pane" }]
+  "plugins": [
+    { "name": "holder-pane", "source": "./holder-pane" },
+    { "name": "builder-view", "source": "./builder-view" }
+  ]
 }

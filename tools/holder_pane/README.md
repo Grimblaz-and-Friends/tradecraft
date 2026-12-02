@@ -1,19 +1,21 @@
-# Holder pane (lab-only)
+# Holder pane and builder view (lab-only)
 
-**Purpose:** each holder session shows where its change stands in the flow: the stage, who it's waiting on, whether a running stage has stalled, the gate and floor, and the next step. The owner sees it in a pane, the status line and the session's sidebar name, and the holder is reminded of its own next step before it ends a turn (#888). **Audience:** the owner and the holder who install it and run its trial. **Success:** a holder session started after the install shows its change's state, and no builder, seat or session holding no change is touched.
+**Purpose** The holder pane shows where a change stands and reminds the holder of its next step. The builder view shows the running builder's conversation beside that holder's chat. **Audience** The owner and lab sessions that install or use either pane. **Success** Holders can see the state of their change and follow their own builder as it runs.
 
-This is a Claude Code mod that lives in tradecraft's repo-only `tools/` and is installed at **local scope** in each lab repository's main checkout. Nothing here ships in the plugin, no gate depends on it, and its tests are not collected by CI.
+Both Claude Code mods live in tradecraft's repo-only `tools/` and install at **local scope** in each lab repository's main checkout. CI collects `builder_view_tests/`. The existing holder-pane tests and the Claude Code drawing tests run locally.
 
 ## What's here
 
 | Path | What it is |
 |---|---|
 | `install.py` | Install, uninstall, and the existing-worktree copy. |
-| `marketplace/.claude-plugin/marketplace.json` | The folder marketplace `tradecraft-holder-pane`, listing `holder-pane`. |
+| `marketplace/.claude-plugin/marketplace.json` | The folder marketplace for `holder-pane` and `builder-view`. |
 | `marketplace/holder-pane/hooks/register.ts` | The hooks module: a shim that watches the holder's own shell calls, draws, renames and reminds. |
 | `marketplace/holder-pane/core/holder_pane.py` | All the logic, stdlib-only Python, one JSON object in and one out per subcommand. |
 | `marketplace/holder-pane/hooks/register.test.ts` | The shim's behaviours under `claude plugin test`. |
 | `tests/test_holder_pane.py` | pytest for the core and the installer, and static checks of the shim. |
+| `marketplace/builder-view/` | The builder log reader, Claude Code hooks module, type contract and drawing tests. |
+| `builder_view_tests/` | In-process checks for the log reader, the drawing fixtures and the two-plugin installer. |
 
 ## Install
 
@@ -30,7 +32,8 @@ What it does, with the checkout as the working directory:
 
 1. `claude plugin marketplace add <tradecraft main checkout>/tools/holder_pane/marketplace --scope local`
 2. `claude plugin install holder-pane@tradecraft-holder-pane --scope local`
-3. Merges `env.CLAUDE_CODE_ENABLE_FUNCTION_HOOKS = "1"` into that checkout's `.claude/settings.local.json`, keeping every other key.
+3. `claude plugin install builder-view@tradecraft-holder-pane --scope local`
+4. Merges `env.CLAUDE_CODE_ENABLE_FUNCTION_HOOKS = "1"` into that checkout's `.claude/settings.local.json`.
 
 - The executable defaults to the newest desktop-app Claude Code, the runtime holders run in. It's searched where the app keeps it now, `%LOCALAPPDATA%\Claude-Data\<app id>\claude-code\<version>\<build>\claude.exe`, and in its old place under `%APPDATA%\Claude\claude-code\`; the highest version wins. `--claude <exe>` overrides it.
 - The first install in a checkout records what it found in `~/.tradecraft/status/.pane/installs.json`: whether it added the opt-in, and the checkout's `.claude/settings.local.json` as it was (its bytes, or that it was absent). A reinstall keeps that first record.
@@ -57,9 +60,9 @@ python tools/holder_pane/install.py install --worktree <the existing holder work
 python tools/holder_pane/install.py uninstall --checkout <main checkout>
 ```
 
-1. `claude plugin uninstall holder-pane@tradecraft-holder-pane --scope local`.
-2. `claude plugin marketplace remove tradecraft-holder-pane --scope local`, **only if no other checkout still has the pane**. The marketplace registration is shared by every checkout, so removing it while another checkout uses the pane would silently turn that pane and its reminder off. Another checkout has the pane when `installs.json` names it, its directory exists, and its own `.claude/settings.local.json` still enables `holder-pane@tradecraft-holder-pane`. The file is read as well as the record, so a checkout uninstalled by hand or deleted can't keep the registration forever. A local file that can't be read (locked or partly written) counts as still having the pane, and the installer says so, because an unknown mustn't remove a registration another checkout may still use. Desktop session worktrees aren't counted: they load the pane through the main checkout.
-3. **The local file goes back as the first install found it.** The pane's keys are removed from what the file holds now (its `enabledPlugins` and `extraKnownMarketplaces` entries, and the opt-in only if this installer added it), with any container they leave empty that the file didn't hold before. If the result is the file as it was, its exact bytes are written back, or the file is deleted if the install created it. If the file changed after the install, the change is kept and the installer says the file couldn't be restored byte for byte. If the file, or the copy taken at the install, can't be read as a JSON object, the file is left as it is, the installer says why, and the install record is kept, so the copy isn't lost. A record written before the installer kept a snapshot drops every container the pane's keys leave empty.
+1. Uninstalls `holder-pane@tradecraft-holder-pane` and `builder-view@tradecraft-holder-pane` at local scope.
+2. Removes the shared marketplace registration with `claude plugin marketplace remove tradecraft-holder-pane --scope local` when no other recorded checkout enables either plugin. The installer keeps the registration if another recorded checkout's local file is unreadable, since that checkout may still use it. Desktop worktrees load the registration from the main checkout.
+3. Removes the two plug-ins' keys and the marketplace entry from the local file. The installer removes its function-hooks opt-in when no other local plugin needs it. If the remaining settings match the first snapshot, it writes back the exact bytes or removes a file first created by the install. Later edits are preserved. An unreadable file or snapshot is left in place for recovery.
 
 It prints whether it kept the shared marketplace, and for which checkout. Session worktrees keep their copied file until they're removed.
 
@@ -67,7 +70,29 @@ It prints whether it kept the shared marketplace, and for which checkout. Sessio
 
 ## Updating
 
-The marketplace is a folder with a relative source, so sessions read the plugin from the main checkout's folder itself. An update is a `git pull` in tradecraft's main checkout, then `/reload-plugins` or a restart in each holder session. `holder-pane`'s own version is raised with each change for the record; tradecraft's plugin version never moves for it.
+The marketplace is a folder with a relative source, so sessions read each plugin from tradecraft's main checkout. Pull there, then run `/reload-plugins` or restart each holder session. To add builder view to a repository that already has holder pane, run the install command again for that repository before reloading. Each mod has its own version.
+
+## Builder view
+
+Run the [local installer](#install) in each lab repository's main checkout. The pane opens beside the holder's chat when it finds a running builder. Run `/builder-view` to reopen it or see the last stop. The launch's request identifies its holder by session ID, so a restarted session can find its builder without reconstructing the holder's commands. When a holder has several launches running, the pane shows the most recent and counts the others. An idle pane says no builder is running and gives the last recorded end state. For a hand-started builder it points the owner to the session where they started it.
+
+- The strip shows the issue and instalment, elapsed time, the limit or remaining lease, time since the last activity, and the current step or recorded end. The small widget draws that strip alone. Run and activity times use the same records as the holder's wait. The view recalculates elapsed times when it draws.
+- Replies use Claude Code's Markdown rendering. Tool rows show the label and running, failed or completed state. Press a row for its command, output, edit or reviewer rationale. The view uses the engine's code element and unified diff format when a complete diff is available. Consecutive reads and searches collapse to one count. Thinking stays on one dim line until expanded.
+- Check and helper conversations open under the step that started them. Checks are matched by work and stage, using the recorded builder dispatch when present and the shell step's time interval to place a check. Claude stream JSON, Codex app-server notifications and Codex check logs from `exec --json` reduce to the same view. A form the reader cannot interpret is labelled there.
+- Earlier and Back to latest work in the launch and within each open conversation. An earlier cursor holds its position as new rows arrive. The character budget covers the entire drawing, including opened checks, because Claude Code limits each drawing. Very long replies continue across pages, and an abbreviated tool result shows the lines it omitted. Show everything opens the folds that fit in the page.
+- The reader checks at session start, after a holder's handoff, send-back, catch-up, wait or check-in call, and on `/builder-view`. It polls every five seconds while a builder runs, then retains the final drawing and stops polling. The pane displays the conversation on a short delay. The holder's chat remains the place to type, and this view contains no permission prompts, context menu, rewind or attachments.
+
+The shim starts one standard-library Python process per read. That core reads dispatch pointers, request and run records, and their retained logs. It appends to its reduced view from the last complete log line. A replaced or shortened log starts a fresh reduction. Its only writes are atomic cache updates under `~/.tradecraft/status/.pane/builder-view/`. The core imports no shipped code and the shim runs it with `-B`, so a pane drawing adds no bytecode to a running builder's comparison. The shared drawing fixtures verify the request and answer contract without starting a Python process from the drawing suite.
+
+CI runs the in-process tests separately with the start checker so its three-folder ceiling run stays intact. A local `tools/dev.py check` and the no-path `tools/dev.py test` run both. Run the drawing tests with the desktop Claude Code executable and function hooks enabled.
+
+```text
+python -m pytest -p tools.starts.checker tools/holder_pane/builder_view_tests -q
+<desktop claude.exe> plugin validate tools/holder_pane/marketplace/builder-view
+<desktop claude.exe> plugin test tools/holder_pane/marketplace/builder-view
+```
+
+**Decision in force** [D-1073](../../docs/architecture/decisions/D-1073-2026-12-02-the-builder-view-follows-the-launch.md).
 
 ## How it behaves
 

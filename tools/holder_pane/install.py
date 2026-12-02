@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Install or uninstall the lab-only holder pane in one checkout, at local scope.
+"""Install or uninstall the lab-only holder and builder panes at local scope.
 
-Design: tools/holder_pane/README.md#install
+Design: tools/holder_pane/README.md#builder-view
 
 Lab tooling (#888). Every Claude Code CLI call this makes carries
 `--scope local`, so nothing reaches user settings and no builder or seat
@@ -35,6 +35,7 @@ MARKETPLACE_DIR = HERE / "marketplace"
 MARKETPLACE = "tradecraft-holder-pane"
 PLUGIN = "holder-pane"
 PLUGIN_REF = f"{PLUGIN}@{MARKETPLACE}"
+PLUGIN_REFS = (PLUGIN_REF, f"builder-view@{MARKETPLACE}")
 OPT_IN = "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS"
 LOCAL = Path(".claude") / "settings.local.json"
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -164,7 +165,7 @@ def _still_installed(checkout: Path) -> list[str]:
             found.append(f"{other} (its local file can't be read)")
             continue
         plugins = settings.get("enabledPlugins")
-        if isinstance(plugins, dict) and plugins.get(PLUGIN_REF) is True:
+        if isinstance(plugins, dict) and any(plugins.get(ref) is True for ref in PLUGIN_REFS):
             found.append(str(other))
     return found
 
@@ -207,10 +208,14 @@ def restore_local(path: Path, record: dict[str, Any] | None) -> tuple[str | None
     except (Refused, ValueError):
         return (f"{path}: left as it is, because it isn't a JSON object now; remove the pane's "
                 f"keys from it by hand; the install record is kept"), False
-    removals = [("enabledPlugins", PLUGIN_REF), ("extraKnownMarketplaces", MARKETPLACE)]
-    if record.get("added_opt_in") is True:
+    removals = [("enabledPlugins", ref) for ref in PLUGIN_REFS]
+    removals.append(("extraKnownMarketplaces", MARKETPLACE))
+    plugins = settings.get("enabledPlugins")
+    other_enabled = isinstance(plugins, dict) and any(
+        enabled is True for name, enabled in plugins.items() if name not in PLUGIN_REFS)
+    if record.get("added_opt_in") is True and not other_enabled:
         removals.append(("env", OPT_IN))
-    else:
+    elif record.get("added_opt_in") is not True:
         held_before = before.get("env") if isinstance(before, dict) else None
         if isinstance(held_before, dict) and OPT_IN in held_before and isinstance(
                 settings.get("env"), dict):
@@ -261,20 +266,22 @@ def install(checkout: Path, claude: Path, runner: Runner = subprocess.run,
         _remember(checkout, not (isinstance(env, dict) and OPT_IN in env), local_before)
     _claude(runner, claude, checkout, "plugin", "marketplace", "add", str(marketplace),
             "--scope", "local")
-    _claude(runner, claude, checkout, "plugin", "install", PLUGIN_REF, "--scope", "local")
+    for ref in PLUGIN_REFS:
+        _claude(runner, claude, checkout, "plugin", "install", ref, "--scope", "local")
     set_opt_in(checkout / LOCAL)
 
 
 def uninstall(checkout: Path, claude: Path, runner: Runner = subprocess.run) -> list[str]:
     """Uninstall here; keep the shared marketplace while another checkout has the pane."""
     messages = []
-    try:
-        _claude(runner, claude, checkout, "plugin", "uninstall", PLUGIN_REF, "--scope", "local")
-    except RuntimeError as error:
-        # A retried uninstall finds the plugin already gone and still owes the restore.
-        if not re.search(r"not (?:currently )?installed", str(error), re.IGNORECASE):
-            raise
-        messages.append(f"{PLUGIN_REF} was already uninstalled here")
+    for ref in PLUGIN_REFS:
+        try:
+            _claude(runner, claude, checkout, "plugin", "uninstall", ref, "--scope", "local")
+        except RuntimeError as error:
+            # A retried uninstall finds the plugin already gone and still owes the restore.
+            if not re.search(r"not (?:currently )?installed", str(error), re.IGNORECASE):
+                raise
+            messages.append(f"{ref} was already uninstalled here")
     others = _still_installed(checkout)
     if others:
         messages.append(f"kept the shared marketplace {MARKETPLACE}: still installed in "
@@ -304,14 +311,15 @@ def install_worktree(worktree: Path, main_checkout: Path, runner: Runner = subpr
     source = _read_settings(main_checkout / LOCAL)
     plugins = source.get("enabledPlugins")
     marketplaces = source.get("extraKnownMarketplaces")
-    if not (isinstance(plugins, dict) and plugins.get(PLUGIN_REF) is True
+    if not (isinstance(plugins, dict) and all(plugins.get(ref) is True for ref in PLUGIN_REFS)
             and isinstance(marketplaces, dict) and MARKETPLACE in marketplaces):
-        raise Refused(f"{main_checkout}: no enabled {PLUGIN_REF} install found in "
+        raise Refused(f"{main_checkout}: both pane plugins must be enabled in "
                       f"{LOCAL.as_posix()}; install the main checkout first.")
     target_path = worktree / LOCAL
     target = _read_settings(target_path)
-    for key, name, entry in (("extraKnownMarketplaces", MARKETPLACE, marketplaces[MARKETPLACE]),
-                             ("enabledPlugins", PLUGIN_REF, True)):
+    entries = [("extraKnownMarketplaces", MARKETPLACE, marketplaces[MARKETPLACE])]
+    entries.extend(("enabledPlugins", ref, True) for ref in PLUGIN_REFS)
+    for key, name, entry in entries:
         merged = dict(target.get(key) or {})
         merged[name] = entry
         target[key] = merged
@@ -335,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", newline="")
     parser = argparse.ArgumentParser(
-        description="Install or uninstall the lab-only holder pane at local scope.")
+        description="Install or uninstall the lab-only holder and builder panes at local scope.")
     parser.add_argument("action", choices=("install", "uninstall"))
     where = parser.add_mutually_exclusive_group(required=True)
     where.add_argument("--checkout", type=Path, help="a lab repository's main checkout")
@@ -367,7 +375,7 @@ def main(argv: list[str] | None = None) -> int:
     except (Refused, RuntimeError) as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1
-    print(f"{args.action}ed {PLUGIN_REF} at local scope in {checkout}")
+    print(f"{args.action}ed {', '.join(PLUGIN_REFS)} at local scope in {checkout}")
     return 0
 
 
