@@ -113,7 +113,7 @@ PROGRAM_STARTS = {
     "test_1011_each_refusal_carries_the_time_its_source_logged_and_a_denial_alone_none": 2,
     "test_1011_a_call_two_sources_refused_takes_the_earlier_time_whichever_reported_first": 2,
     "test_1011_a_stretch_that_recovered_from_refusals_reaches_the_final_pass_with_them": 39,
-    "test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison": 30,
+    "test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison": 28,
     "test_1042_a_codex_stretch_whose_lease_ended_is_stopped_by_its_launcher": 28,
 }
 
@@ -2798,16 +2798,12 @@ def codex_stretch(job, monkeypatch, scenario_value, *, lease_seconds=None):
     return args
 
 
-def test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison(job, monkeypatch, tmp_path):
-    other = tmp_path / "other checkout"
-    other.mkdir()
-    registry = Path.home() / ".tradecraft" / "implementation-worktrees.json"
-    registry.parent.mkdir(parents=True)
-    registry.write_bytes(json.dumps({"schema_version": 1, "worktrees": [
-        {"active": True, "root": str(other), "repository": "o/r", "issue": 9, "branch": "tradecraft/9-cd"}]}).encode())
+def test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison(job, monkeypatch):
+    outside = Path.home() / ".claude" / "CLAUDE.md"
+    outside.parent.mkdir(parents=True)
     args = codex_stretch(job, monkeypatch, {"steps": [
         {"command": "python -B write.py inside.txt", "write": str(job[0].root / "inside.txt")},
-        {"command": "Set-Content outside.txt", "review": "approved", "write": str(other / "outside.txt")},
+        {"command": "Set-Content CLAUDE.md", "review": "approved", "write": str(outside)},
         {"command": "gh pr merge 5\ngh pr view 5", "review": "declined"}]})
     assert implementer.run_implementer(args) == 0
     request = json.loads(implementer.records.sidecar(args.output, ".request.json").read_bytes())
@@ -2837,7 +2833,7 @@ def test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison(job
     assert request["write_bound"]["file_tools"]["applies"] is False
     assert request["write_bound"]["comparison"]["coverage"]
     found = [entry["path"] for entry in logged["launch_comparison"]["findings"]]
-    assert any(path.replace("\\", "/").endswith("outside.txt") for path in found), found
+    assert str(outside) in found, found
     assert not any(path.replace("\\", "/").endswith("inside.txt") for path in found), found
     # The pointer gains the thread's id after the first snapshot, and that write is the launcher's own.
     assert not any(entry["item"] == "own-pointer" for entry in logged["launch_comparison"]["findings"])
@@ -2846,7 +2842,7 @@ def test_1042_a_codex_stretch_runs_under_its_sandbox_reviewer_and_comparison(job
     assert bound["command_check"]["status"] == "not-run" and bound["launched_checks"].startswith("checked")
     # Each reviewer decision the stream carried.
     assert [(d["status"], d["command"]) for d in logged["reviewer_decisions"]] == [
-        ("approved", "Set-Content outside.txt"), ("declined", "gh pr merge 5")]
+        ("approved", "Set-Content CLAUDE.md"), ("declined", "gh pr merge 5")]
 
 
 def test_1042_a_codex_builder_is_told_its_lease_only_where_it_has_one():
