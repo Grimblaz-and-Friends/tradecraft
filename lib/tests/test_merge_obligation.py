@@ -7,6 +7,7 @@ end each prove a connection only real Git and the real persist script can show.
 import base64
 from copy import deepcopy
 import hashlib
+import inspect
 import json
 from pathlib import Path
 import re
@@ -211,8 +212,16 @@ def test_clean_dry_merge_owes_nothing(monkeypatch, tmp_path, scenario):
 
 @pytest.mark.parametrize("increment,expected", [("major", "3.0.0"), ("minor", "2.8.0"), ("patch", "2.7.10")])
 def test_new_base_increments_its_own_version_by_the_declared_part(monkeypatch, tmp_path, increment, expected):
+    # The pull request still names the base the catch-up pinned; the pin follows the live tip.
+    stale = recorded_answer("new-base", "merge-base")["stdout"].strip()
+    def collected_earlier(question, answer):
+        if pull(question):
+            answer["base"]["sha"] = stale
+        return answer
     obligation, _answers = compose_recorded(
-        monkeypatch, tmp_path, "new-base", {**RULES, "version": {**SPEC, "increment": increment}})
+        monkeypatch, tmp_path, "new-base", {**RULES, "version": {**SPEC, "increment": increment}},
+        alter=collected_earlier)
+    assert stale != tip("new-base")
     assert obligation.pinned == tip("new-base")
     assert obligation.version_adjustment["value"] == expected
 
@@ -1206,10 +1215,15 @@ def registered(graph, repositories, tmp_path, monkeypatch):
     here = tmp_path.resolve()
     for name in ("holder", "implementation", "remote.git"):
         shutil.copytree(repositories / name, here / name, symlinks=True)
-    shutil.copyfile(repositories / "registry.json", here / "registry.json")
     for path in (here / "implementation" / ".git", here / "holder" / ".git" / "worktrees" / "implementation" / "gitdir",
-                 here / "holder" / ".git" / "config", here / "registry.json"):
+                 here / "holder" / ".git" / "config"):
         rewrite(path, repositories, here)
+    # The registry is JSON, which may escape the paths, so it is rebased as values.
+    registry = json.loads((repositories / "registry.json").read_bytes())
+    for row in registry["worktrees"]:
+        for key in ("root", "holder_root"):
+            row[key] = str(here / Path(row[key]).relative_to(repositories))
+    (here / "registry.json").write_text(json.dumps(registry), encoding="utf-8")
     root, implementation, remote = here / "holder", here / "implementation", here / "remote.git"
     monkeypatch.setattr(work, "registry_path", lambda: here / "registry.json")
     transport = RefFiles(root, implementation, BRANCH, remote)
@@ -1363,7 +1377,10 @@ def assert_obligation(record, pinned, paths, value="1.5.0"):
 
 
 def test_whole_runs_are_named_with_the_connection_each_proves():
-    named = {name for name in globals() if name.startswith("test_") and name in PROGRAM_STARTS}
+    # A whole run is a test that takes the real repositories, whatever the tables say.
+    real = {"launch", "registered", "repositories"}
+    named = {name for name, value in globals().items() if name.startswith("test_") and callable(value)
+             and real & set(inspect.signature(value).parameters)}
     assert set(WHOLE_RUNS) == set(PROGRAM_STARTS) == named
     assert all(isinstance(text, str) and text for text in WHOLE_RUNS.values())
 
