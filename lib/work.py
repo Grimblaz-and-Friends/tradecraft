@@ -11439,6 +11439,8 @@ def _execute_stage(state: WorkState, decision: Decision, root: Path, instalment:
         command = [
             sys.executable, str(here / "dispatch_seat.py"),
             "--dispatch", str(dispatch), "--root", str(consumer_root),
+            # A consumer tree has no registration of its own. Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+            "--comparison-holder-root", str(root),
             "--work", f"{state.repo}#{state.issue_number}", "--stage", "use",
             "--settings-source", "work entrance use-consumer route",
             "--settings-scope", "use-consumer", "--vendor", "claude", "--own-vendor", own_vendor,
@@ -12999,6 +13001,8 @@ def _builder_check(state: WorkState, args: argparse.Namespace, root: Path, githu
         command = [
             sys.executable, str(here / "dispatch_seat.py"),
             "--dispatch", str(dispatch), "--root", str(consumer_root),
+            # A use consumer's neutral root cannot identify its holder. Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+            *(["--comparison-holder-root", str(root)] if stage == "use" else []),
             "--work", f"{state.repo}#{state.issue_number}", "--stage", stage,
             "--settings-source", f"work entrance {stage} route",
             "--settings-scope", "use-consumer" if stage == "use" else "criterion-reader",

@@ -1,0 +1,10 @@
+{
+  "issue": 1048,
+  "amount": 48,
+  "reason": "the published-update fixture declares 13 starts for its shared repositories and published case-only rename; test_git_reads_remote_ancestry_and_working_tree_and_index_changes declares 37 for Git's answers about the remote's default branch, ancestry, changed paths and dirty paths including index flags; the existing Codex stretch comparison case uses a fixed covered file and drops from 30 to 28",
+  "owner_word": {
+    "quote": "affirm",
+    "time": "2026-12-02T04:10:58Z",
+    "where": "Start 1048, the affirmed implementation brief whose row 3 makes the affirmation the owner's word: https://github.com/Grimblaz-and-Friends/tradecraft/issues/1048#issuecomment-7334663117"
+  }
+}
