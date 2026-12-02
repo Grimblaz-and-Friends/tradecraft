@@ -138,7 +138,7 @@ def compose_recorded(monkeypatch, tmp_path, scenario, rules=None, *, alter=None,
     """Run the composition over a recording; return the obligation and the recording."""
     recorded = SCENARIOS[scenario]
     root = tmp_path / ("holder" if recorded["prospective"] else "implementation")
-    root.mkdir(exist_ok=True)
+    root.mkdir(parents=True, exist_ok=True)
     answers = Recorded(scenario, root, alter)
     monkeypatch.setattr(work, "_git", answers.git)
     resolved = None if recorded["prospective"] else (root, recorded["branch"], False)
@@ -146,7 +146,7 @@ def compose_recorded(monkeypatch, tmp_path, scenario, rules=None, *, alter=None,
     fixture = work.WorkState(REPO, 12, {"state": "open"}, pr={"number": 7})
     decision = work.Decision(stage, True, continuity or ("fresh" if recorded["prospective"] else "resume"),
                              "holder-named-stage")
-    obligation = work._compose_merge_obligation(
+    obligation = COMPOSE(
         fixture, decision, root, None, None, answers, recorded["rules"] if rules is None else rules)
     if finished:
         assert answers.finished, answers.asked[answers.position:]
@@ -883,6 +883,42 @@ def test_the_composed_obligation_leads_the_launched_prompt(staged, stage):
     record = staged["compose"](stage)
     assert_obligation(record, PINNED, ["src/own"])
     assert b"target 1.5.0" in record["prompt"]
+
+
+@pytest.mark.parametrize("scenario,reason", [
+    ("lab-only-field-conflict", "Reason: not owed: field set back to the base's 1.4.0 (the change carried 1.3.0)."),
+    ("residual-unreadable", "Reason: not owed: field set back to the base's 1.4.0."),
+    ("shipped-field-conflict", "Reason: owed (src/own); base changed the declared file: base 1.4.0 incremented to 1.5.0."),
+])
+def test_the_composed_obligation_carries_its_reason_whether_or_not_a_version_is_owed(
+        staged, monkeypatch, tmp_path, scenario, reason):
+    obligation, _answers = compose_recorded(monkeypatch, tmp_path / "composed", scenario)
+    paths, value, _reason = OBLIGATIONS[scenario]
+    staged["composed"][0] = obligation
+    staged["github"].answers.update(github_at(obligation.pinned))
+    record = staged["compose"](rules=SCENARIOS[scenario]["rules"])
+    prompt = record["prompt"].decode("utf-8")
+    assert_obligation(record, obligation.pinned, paths, value)
+    assert reason + "\n" in prompt
+    assert f"prescribed version value {value} governs the merge commit ({reason[len('Reason: '):-1]})" in prompt
+
+
+def test_an_obligation_without_an_adjustment_names_no_reason_and_prescribes_nothing(staged, monkeypatch, tmp_path):
+    obligation, _answers = compose_recorded(monkeypatch, tmp_path / "composed", "lab-only-base-value")
+    staged["composed"][0] = obligation
+    staged["github"].answers.update(github_at(obligation.pinned))
+    record = staged["compose"](rules=SCENARIOS["lab-only-base-value"]["rules"])
+    prompt = record["prompt"].decode("utf-8")
+    assert_obligation(record, obligation.pinned, ["src/own"], None)
+    assert "Reason:" not in prompt and "governs the merge" not in prompt
+
+
+def test_the_obligation_text_gives_a_not_owed_reason_too():
+    adjustment = {**SPEC, "value": "1.4.0", "owed": False,
+                  "reason": "not owed: field set back to the base's 1.4.0 (the change carried 1.3.0)"}
+    text = work.MergeObligation(HEAD_SHA, REPO, "main", PINNED, (), adjustment).prompt(BRANCH)
+    assert ("Set \"version.json\"'s top-level JSON field \"version\" to \"1.4.0\" in this merge.\n"
+            "Reason: not owed: field set back to the base's 1.4.0 (the change carried 1.3.0).\n") in text
 
 
 @pytest.mark.parametrize("stage", ["build", "review-disposition"])
