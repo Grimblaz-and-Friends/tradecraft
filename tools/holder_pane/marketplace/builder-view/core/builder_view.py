@@ -453,12 +453,14 @@ def match_seats(store, pointer, rows, cache, now):
         owner = obj(request.get("launched_by")).get("dispatch_id")
         if not identity or not at or owner and owner != pointer["dispatch_id"]:
             continue
-        eligible = [step for step in steps[stage] if chronological(step["at"]) <= chronological(at)
-                    <= chronological(obj(step.get("result")).get("at") or now)]
+        launched = chronological(at)
+        preceding = [step for step in steps[stage] if chronological(step["at"]) <= launched]
+        eligible = [step for step in preceding if launched <= chronological(obj(step.get("result")).get("at") or now)]
+        # A detached shell can return before the seat's own launch is recorded.
+        if not eligible and owner:
+            eligible = preceding or (steps[stage] if len(steps[stage]) == 1 else [])
         if not eligible:
-            if not owner or len(steps[stage]) != 1:
-                continue
-            eligible = steps[stage]
+            continue
         step = max(eligible, key=lambda row: chronological(row["at"]))
         requested = obj(request.get("requested"))
         attempt = next(iter(reversed(objects(run.get("attempts")))), {})
@@ -516,7 +518,7 @@ def flush(quiet, output):
     if len(quiet) == 1:
         output.extend(quiet)
     elif quiet:
-        output.append({"id": quiet[0]["id"] + "/reads", "kind": "group",
+        output.append({"id": quiet[0]["id"] + "/reads", "kind": "group", "cursor_alias": quiet[0]["id"],
                        "label": f"{len(quiet)} reads and searches", "children": quiet.copy()})
     quiet.clear()
 
@@ -559,7 +561,8 @@ def abbreviate(text, allowance):
         tail.append(line)
         remaining -= width
     omitted = len(lines) - len(head) - len(tail)
-    return "".join(head) + f"\n... {omitted} lines omitted ...\n" + "".join(reversed(tail))
+    notice = f"\n... {omitted} lines omitted ...\n"
+    return "".join(head) + notice[:max(0, allowance)] + "".join(reversed(tail))
 
 
 def split_replies(rows, budget):
@@ -613,6 +616,7 @@ class Drawing:
         if kind == "step":
             res = row.get("result")
             reviews = row.get("reviews", [])
+            children = row.get("children", [])
             drawn["open"] = opened
             drawn["state"] = ("FAILED" if res and res["failed"] else f"{res['lines']} lines" if res
                               else "declined" if any(review["status"] != "approved" for review in reviews) else "running")
@@ -620,19 +624,25 @@ class Drawing:
                          for review in reviews]
             drawn["decision"] = shorten(", ".join(decisions))
             if opened:
-                body = min(BODY_BUDGET, max(300, allowance // 3))
                 diff = edit_diff(obj(row.get("argument")))
+                command = row.get("command", "")
+                output = res["text"] if res is not None else ""
+                reason = "\n".join(review["reason"] for review in reviews)
+                sections = sum(bool(text) for text in (diff, command, output, reason))
+                remaining = max(0, allowance - draw_cost(drawn))
+                # A step and the conversations beneath it share the same drawing allowance.
+                content_budget = remaining // 2 if children else remaining
+                body = min(BODY_BUDGET, content_budget // max(1, sections))
                 if diff:
                     drawn["diff"] = abbreviate(diff, body)
-                if row.get("command"):
-                    drawn["command"] = abbreviate(row["command"], body)
+                if command:
+                    drawn["command"] = abbreviate(command, body)
                 if res is not None:
-                    drawn["result"] = dict(res, text=abbreviate(res["text"], body))
-                    if row.get("format") == "diff" and drawn["result"]["text"] == res["text"]:
+                    drawn["result"] = dict(res, text=abbreviate(output, body))
+                    if row.get("format") == "diff" and drawn["result"]["text"] == output:
                         drawn["format"] = "diff"
                 if reviews:
-                    drawn["reason"] = abbreviate("\n".join(review["reason"] for review in reviews), body)
-            children = row.get("children", [])
+                    drawn["reason"] = abbreviate(reason, body)
             if children:
                 child_budget = allowance - draw_cost(drawn)
                 if len(children) * 410 > child_budget:
@@ -649,7 +659,8 @@ class Drawing:
     def page(self, rows, identity, budget, auto=True):
         rows = list(split_replies(rows, budget))
         before = obj(self.pages.get(identity)).get("before")
-        end = next((n for n, row in enumerate(rows) if row["id"] == before), len(rows))
+        end = next((n for n, row in enumerate(rows)
+                    if before and before in (row["id"], row.get("cursor_alias"))), len(rows))
         available = budget
         page, closed = [], 0
         for row in reversed(rows[:end]):

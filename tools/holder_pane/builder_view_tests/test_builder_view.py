@@ -220,6 +220,49 @@ def test_check_transcript_is_under_its_step_and_other_bundles_are_untouched(stor
     assert files(store.root) == watched
 
 
+def test_owned_background_checks_land_under_each_preceding_step(store):
+    command = "python -B lib/work.py run cold-reader"
+    store.start()
+    store.append(assistant(step("first", command=command), t=2), finish("first", "Backgrounded", t=2),
+                 assistant(step("second", command=command), t=6), finish("second", "Backgrounded", t=6))
+    store.seat(reply("First check"), t=3, origin=DISPATCH)
+    store.seat(reply("Second check"), t=7, origin=DISPATCH, identity="c" * 32)
+    store.seat(reply("Unrelated check"), t=8, identity="d" * 32)
+    first, second = entries(store.read(everything=True))
+    for step_row, expected in ((first, "First check"), (second, "Second check")):
+        check, = step_row["children"]
+        reply_row, = check["window"]["entries"]
+        assert reply_row["text"] == expected
+
+
+def test_earlier_cursor_holds_when_a_lone_read_joins_a_group(store):
+    store.start()
+    store.append(reply("Earlier line\n" * 9000), assistant(step("read", "Read", file_path="a.py"), t=2))
+    latest = store.read()["window"]
+    only, = latest["entries"]
+    assert only["kind"] == "step" and latest["earlier"] == only["id"]
+    cursor = {"launch": {"before": latest["earlier"]}}
+    before = store.read(pages=cursor)["window"]
+    store.append(assistant(step("another", "Read", file_path="b.py"), t=3))
+    after = store.read(pages=cursor)["window"]
+    assert before == after
+    group, = store.read(everything=True)["window"]["entries"]
+    assert group["kind"] == "group"
+    assert all(row["id"] != group["id"] for row in group["window"]["entries"])
+
+
+def test_expanded_codex_step_keeps_all_sections_inside_a_check_window():
+    large = "line\n" * 800
+    row = {"id": "step", "kind": "step", "tool": "Shell", "label": "Command", "at": at(),
+           "command": large, "result": pane.result(large),
+           "reviews": [{"status": "approved", "reason": large}]}
+    window = pane.Drawing({"open": ["step"]}).page([row], "check", pane.CHECK_BUDGET)
+    drawn, = window["entries"]
+    assert drawn["id"] == "step" and drawn["open"]
+    assert drawn["command"] and drawn["result"]["text"] and drawn["reason"]
+    assert pane.draw_cost(drawn) <= pane.CHECK_BUDGET
+
+
 @pytest.mark.parametrize("phase", ["mid-step", "between", "ready", "lease"])
 def test_strip_agrees_with_wait_in_all_four_states(store, phase):
     store.start()

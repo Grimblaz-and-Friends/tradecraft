@@ -65,6 +65,7 @@ declare module 'claude-code' {
     'builder-view': {
       controls: Controls
       view: View | null
+      'read-failed': boolean
     }
   }
 }

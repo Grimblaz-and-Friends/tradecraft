@@ -213,9 +213,10 @@ def restore_local(path: Path, record: dict[str, Any] | None) -> tuple[str | None
     plugins = settings.get("enabledPlugins")
     other_enabled = isinstance(plugins, dict) and any(
         enabled is True for name, enabled in plugins.items() if name not in PLUGIN_REFS)
-    if record.get("added_opt_in") is True and not other_enabled:
+    added_opt_in = record.get("added_opt_in") is True
+    if added_opt_in and not other_enabled:
         removals.append(("env", OPT_IN))
-    elif record.get("added_opt_in") is not True:
+    elif not added_opt_in:
         held_before = before.get("env") if isinstance(before, dict) else None
         if isinstance(held_before, dict) and OPT_IN in held_before and isinstance(
                 settings.get("env"), dict):
@@ -235,6 +236,9 @@ def restore_local(path: Path, record: dict[str, Any] | None) -> tuple[str | None
             path.write_bytes(before_bytes)
         return None, True
     _write_settings(path, settings)
+    env = settings.get("env")
+    if added_opt_in and other_enabled and isinstance(env, dict) and OPT_IN in env:
+        return f"{path}: kept the function-hooks opt-in for another enabled local plugin", True
     if snapshot is False:
         return None, True
     return (f"{path}: not restored byte for byte, because it changed after the install; "

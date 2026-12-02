@@ -9,6 +9,8 @@ const RELEVANT = /(?:^|[\\/\s'"])work\.py['"]?\s+(?:run\s+(?:handoff|send-back|c
 const controls = atom({ plugin: 'builder-view', key: 'controls' } as const,
                       { open: [], pages: {}, everything: false } as Controls)
 const answer = atom({ plugin: 'builder-view', key: 'view' } as const, null as View | null)
+const readFailed = atom({ plugin: 'builder-view', key: 'read-failed' } as const, false)
+const READ_ERROR = 'Could not read the builder log'
 
 type Engine = EngineInterface
 
@@ -46,39 +48,50 @@ type RefreshState = {
 }
 
 function refresh($: Engine, state: RefreshState, reopen = false) {
-    async function readView() {
-      const old = await read($, answer)
-      const request: Request = {
-        session_id: await $.session.id(),
-        dispatch: old?.dispatch ?? null,
-        ...await read($, controls),
-      }
-      const ran = await $.process.run(['python', '-B', `${$.plugin.root}/core/builder_view.py`, 'view'], {
-        stdin: JSON.stringify(request),
-        timeoutMs: 4000,
-      })
-      if (ran.exitCode !== 0 || ran.isStdoutTruncated) throw new Error('Could not read the builder log')
-      const view: View = JSON.parse(ran.stdout)
-      await update($, answer, () => view)
-      if (reopen || (view.running && state.visibleDispatch !== view.dispatch)) {
-        const title = view.strip ? `Builder ${view.strip.change}` : 'Builder'
-        await $.ui.open({ id: PANE, title })
-        state.visibleDispatch = view.dispatch
-      }
-      if (!view.running || state.timerSeconds !== view.poll_seconds) {
-        state.cancel?.()
-        state.cancel = undefined
-        state.timerSeconds = undefined
-      }
-      if (view.running && !state.cancel) {
-        state.timerSeconds = view.poll_seconds
-        const timer = $.clock.every(view.poll_seconds * 1000, () => { void refresh($, state) })
-        state.cancel = () => timer.cancel()
-      }
+  async function readView() {
+    const old = await read($, answer)
+    const request: Request = {
+      session_id: await $.session.id(),
+      dispatch: old?.dispatch ?? null,
+      ...await read($, controls),
     }
-    // A slow poll cannot replace the answer to a more recent control press.
-    state.serial = state.serial.then(readView).catch(() => undefined)
-    return state.serial
+    const view = await readCore($, request)
+    await update($, readFailed, () => view === null)
+    if (view) await update($, answer, () => view)
+    if (reopen || (view?.running && state.visibleDispatch !== view.dispatch)) {
+      const shown = view ?? old
+      const title = shown?.strip ? `Builder ${shown.strip.change}` : 'Builder'
+      await $.ui.open({ id: PANE, title })
+      state.visibleDispatch = shown?.dispatch
+    }
+    if (!view) return
+    if (!view.running || state.timerSeconds !== view.poll_seconds) {
+      state.cancel?.()
+      state.cancel = undefined
+      state.timerSeconds = undefined
+    }
+    if (view.running && !state.cancel) {
+      state.timerSeconds = view.poll_seconds
+      const timer = $.clock.every(view.poll_seconds * 1000, () => { void refresh($, state) })
+      state.cancel = () => timer.cancel()
+    }
+  }
+  // A slow poll cannot replace the answer to a more recent control press.
+  state.serial = state.serial.then(readView).catch(() => undefined)
+  return state.serial
+}
+
+async function readCore($: Engine, request: Request): Promise<View | null> {
+  try {
+    const ran = await $.process.run(['python', '-B', `${$.plugin.root}/core/builder_view.py`, 'view'], {
+      stdin: JSON.stringify(request),
+      timeoutMs: 4000,
+    })
+    if (ran.exitCode !== 0 || ran.isStdoutTruncated) return null
+    return JSON.parse(ran.stdout)
+  } catch {
+    return null
+  }
 }
 
 export const register: Register = on => {
@@ -99,15 +112,19 @@ export const register: Register = on => {
 
   on('command.run', { command: PANE }, async $ => {
     await refresh($, state, true)
+    if (await read($, readFailed)) return { text: READ_ERROR }
     return { text: stripText(await read($, answer), await $.clock.now()) }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button, Markdown, Code } = $.ui.resolve(e)
     const view = await read($, answer)
+    const failed = await read($, readFailed)
     const selected = await read($, controls)
     const heading = stripText(view, await $.clock.now())
-    if (e.props.placement === 'widget' || !view?.dispatch) return <Text bold>{heading}</Text>
+    if (e.props.placement === 'widget' || !view?.dispatch) {
+      return <Text bold>{failed ? READ_ERROR : heading}</Text>
+    }
 
     const change = (edit: (previous: Controls) => Controls) => async () => {
       await update($, controls, edit)
@@ -173,6 +190,7 @@ export const register: Register = on => {
 
     return <Box flexDirection="column">
       <Text bold>{heading}</Text>
+      {failed && <Text>{READ_ERROR}. Showing the last read.</Text>}
       {view.running && view.message && <Text>{view.message}</Text>}
       {page(view.window, 'launch')}
       <Button key="everything" label={selected.everything ? 'Close folds' : 'Show everything'} onPress={change(old => ({

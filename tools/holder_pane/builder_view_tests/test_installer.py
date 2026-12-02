@@ -85,3 +85,16 @@ def test_another_enabled_plugin_keeps_the_opt_in_and_either_pane_keeps_the_marke
     installer.uninstall(third, exe, cli)
     assert cli.calls.count(remove) == 1
     assert not (third / installer.LOCAL).exists()
+
+
+def test_uninstall_explains_an_opt_in_retained_for_a_preinstalled_plugin(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    repo = tmp_path / "repo"
+    local = repo / installer.LOCAL
+    installer._write_settings(local, {"enabledPlugins": {"other@market": True}})
+    cli, exe = Claude(), Path("claude")
+    installer.install(repo, exe, cli)
+    messages = installer.uninstall(repo, exe, cli)
+    assert installer._read_settings(local) == {"enabledPlugins": {"other@market": True},
+                                              "env": {installer.OPT_IN: "1"}}
+    assert any("kept the function-hooks opt-in" in message for message in messages)

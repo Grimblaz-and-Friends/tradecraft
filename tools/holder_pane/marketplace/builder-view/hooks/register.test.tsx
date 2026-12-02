@@ -11,7 +11,7 @@ const start = { cwd: 'D:/checkout', surface: null } as SessionStartInput
 
 function world(on: On, initial: string, session = 'holder') {
   const clock = mock.clock(on, { now })
-  const seen = { calls: 0, opened: 0, next: initial }
+  const seen = { calls: 0, opened: 0, next: initial, fail: false }
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: session }))
   on('command.register', ($, e) => ({ value: { command: e.name } }))
@@ -26,6 +26,10 @@ function world(on: On, initial: string, session = 'holder') {
     expect(e.argv[1]).toBe('-B')
     expect(String(e.argv[2]).endsWith('/core/builder_view.py')).toBe(true)
     expect(e.argv[3]).toBe('view')
+    if (seen.fail) {
+      return { value: { exitCode: 1, stdout: '', stderr: 'failed',
+                        isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     const selected = cases[seen.next === 'ended' ? 'latest' : seen.next]
     if (!selected) throw new Error(`Unknown fixture ${seen.next}`)
     const input = e.init?.stdin
@@ -138,4 +142,32 @@ test('the live interval comes from the core, the pane opens once and the timer s
   expect(seen.calls).toBe(3)
   await seen.clock.advance(5 * interval)
   expect(seen.calls).toBe(3)
+})
+
+test('a failed explicit read shows an error and a later failed poll keeps the last drawing', async ($, on) => {
+  const seen = world(on, 'initial')
+  seen.fail = true
+  await $.session.start(start)
+  expect(seen.opened).toBe(0)
+  const result = await $.command.run({ command: 'builder-view', args: '' } as any)
+  expect(result.text).toContain('Could not read the builder log')
+  expect(seen.opened).toBe(1)
+  const ui = await $.ui.mount({ plugin: 'builder-view', surface: 'desktop', component: 'Pane',
+                               requestId: 'builder-view', props: {} } as any)
+  expect(await ui.find({ type: 'Text', text: /Could not read the builder log/ })).toBeDefined()
+  seen.fail = false
+  await $.command.run({ command: 'builder-view', args: '' } as any)
+  expect(await ui.find({ type: 'Markdown', text: /builder reply/ })).toBeDefined()
+  seen.next = 'latest'
+  seen.fail = true
+  const interval = fixtures.cases.initial.answer.poll_seconds * 1000
+  await seen.clock.advance(interval)
+  await seen.clock.settle()
+  expect(await ui.find({ type: 'Text', text: /Could not read the builder log/ })).toBeDefined()
+  expect(await ui.find({ type: 'Markdown', text: /builder reply/ })).toBeDefined()
+  seen.fail = false
+  await seen.clock.advance(interval)
+  await seen.clock.settle()
+  expect(await ui.find({ type: 'Text', text: /Could not read the builder log/ })).toBeUndefined()
+  await ui.unmount()
 })
