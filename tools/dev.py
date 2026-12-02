@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Set up a worktree and run its checks with its own Python environment."""
+"""Set up a worktree and run its checks with its own Python environment.
+
+Design: tools/DESIGN.md#the-start-checker
+Design: tools/holder_pane/README.md#builder-view
+"""
 from __future__ import annotations
 
 import argparse
@@ -120,7 +124,7 @@ def run_checks(root: Path, python: Path, action: str, extra: list[str]) -> int:
         ).returncode
         if result or extra:
             return result
-        # Design: tools/holder_pane/README.md#builder-view
+        # A separate invocation preserves the start checker's whole-suite ceiling check.
         return subprocess.run(
             [str(python), "-m", "pytest", *CHECKER, "tools/holder_pane/builder_view_tests", "-q"],
             cwd=root, env=env,

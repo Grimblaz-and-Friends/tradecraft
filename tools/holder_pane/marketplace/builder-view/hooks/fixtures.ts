@@ -1,3 +1,4 @@
+// Design: tools/holder_pane/README.md#builder-view
 export default {
   "ids": {
     "step": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0/13",

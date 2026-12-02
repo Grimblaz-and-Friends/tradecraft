@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Install or uninstall the lab-only holder and builder panes at local scope.
 
-Design: tools/holder_pane/README.md#builder-view
+Design: tools/holder_pane/README.md#install
+Design: tools/holder_pane/README.md#uninstall
 
 Lab tooling (#888). Every Claude Code CLI call this makes carries
 `--scope local`, so nothing reaches user settings and no builder or seat
@@ -183,7 +184,7 @@ def set_opt_in(path: Path) -> bool:
 
 
 def restore_local(path: Path, record: dict[str, Any] | None) -> tuple[str | None, bool]:
-    """Put the checkout's local file back as the first install found it (README "Uninstall").
+    """Remove the pane settings and restore the snapshot where the remaining settings match.
 
     Answers a note for the owner, if any, and whether the install record may go: it stays
     whenever the file was left as it is, so the snapshot is never lost.
@@ -214,6 +215,7 @@ def restore_local(path: Path, record: dict[str, Any] | None) -> tuple[str | None
     other_enabled = isinstance(plugins, dict) and any(
         enabled is True for name, enabled in plugins.items() if name not in PLUGIN_REFS)
     added_opt_in = record.get("added_opt_in") is True
+    # Another enabled plugin can rely on the checkout-wide hook setting.
     if added_opt_in and not other_enabled:
         removals.append(("env", OPT_IN))
     elif not added_opt_in:
@@ -315,6 +317,7 @@ def install_worktree(worktree: Path, main_checkout: Path, runner: Runner = subpr
     source = _read_settings(main_checkout / LOCAL)
     plugins = source.get("enabledPlugins")
     marketplaces = source.get("extraKnownMarketplaces")
+    # Copying a partial install would leave the worktree without one of the panes.
     if not (isinstance(plugins, dict) and all(plugins.get(ref) is True for ref in PLUGIN_REFS)
             and isinstance(marketplaces, dict) and MARKETPLACE in marketplaces):
         raise Refused(f"{main_checkout}: both pane plugins must be enabled in "

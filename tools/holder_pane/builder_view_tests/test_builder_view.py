@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PLUGIN = ROOT / "tools/holder_pane/marketplace/builder-view"
 CORE = PLUGIN / "core/builder_view.py"
 FIXTURES = PLUGIN / "hooks/fixtures.ts"
+FIXTURE_HEADER = "// Design: tools/holder_pane/README.md#builder-view\nexport default "
 SPEC = importlib.util.spec_from_file_location("builder_view", CORE)
 pane = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(pane)
@@ -149,6 +150,7 @@ def test_finds_the_holder_from_records_and_shows_when_builder_ends(store, monkey
     assert store.read()["strip"]["change"] == "#1042"
     idle = pane.view({"session_id": "someone else"}, store.home, NOW)
     assert idle["message"] == pane.NO_BUILDER and entries(idle) == []
+    # The brief bounds the owner-visible lag without making the test wait for it.
     assert store.read()["poll_seconds"] == pane.LIVE_POLL_SECONDS <= 10
     store.start(completed=True)
     ended = store.read()
@@ -206,6 +208,7 @@ def test_check_transcript_is_under_its_step_and_other_bundles_are_untouched(stor
     store.seat(reply("Wrong work"), identity="c" * 32, work="other#1042")
     store.seat(reply("Late unrelated run"), identity="d" * 32, t=9)
     store.seat(reply("Another builder's run"), identity="e" * 32, origin="f" * 32)
+    store.seat(reply("Before any matching step"), identity="1" * 32, t=1, origin=DISPATCH)
     watched = files(store.root)
     helper, check = entries(store.read(everything=True))
     nested_helper, = helper["children"]
@@ -261,6 +264,22 @@ def test_expanded_codex_step_keeps_all_sections_inside_a_check_window():
     assert drawn["id"] == "step" and drawn["open"]
     assert drawn["command"] and drawn["result"]["text"] and drawn["reason"]
     assert pane.draw_cost(drawn) <= pane.CHECK_BUDGET
+
+
+def test_a_complete_edit_diff_can_contain_the_omission_notice_words():
+    row = {"id": "edit", "kind": "step", "tool": "Edit", "label": "example.py",
+           "argument": {"file_path": "example.py", "old_string": "old", "new_string": "lines omitted"}}
+    drawn = pane.Drawing({"open": ["edit"]}).row(row, pane.DRAW_BUDGET, auto=True)
+    assert "+lines omitted" in drawn["diff"]
+    assert drawn["diff_format"] == "diff"
+
+
+def test_unopenable_live_log_is_distinguished_from_an_empty_transcript(store):
+    store.start()
+    store.append(reply("A recorded reply"))
+    assert "log_unavailable" not in store.read()
+    store.log.unlink()
+    assert store.read()["log_unavailable"] is True
 
 
 @pytest.mark.parametrize("phase", ["mid-step", "between", "ready", "lease"])
@@ -421,7 +440,10 @@ def test_core_writes_only_cache_uses_stdlib_and_stays_outside_the_shipped_tree(s
                 assert not any(name in data for name in (b"builder-view", b"builder_view", b"holder_pane")), path
 
 
-def shared_cases(store):
+def shared_cases(store, monkeypatch):
+    # Small budgets exercise both paging levels without committing a long fixture transcript.
+    monkeypatch.setattr(pane, "DRAW_BUDGET", 6000)
+    monkeypatch.setattr(pane, "CHECK_BUDGET", 1900)
     store.start()
     store.append(*(reply(f"Earlier reply {i}\n" + ("H" * 700)) for i in range(8)), reply("Latest **builder reply**"),
                  assistant({"type": "thinking", "thinking": "Consider the details\nAdditional reasoning."}),
@@ -451,10 +473,8 @@ def shared_cases(store):
 
 
 def test_shared_drawing_requests_and_answers_agree_with_the_core(store, monkeypatch):
-    monkeypatch.setattr(pane, "DRAW_BUDGET", 6000)
-    monkeypatch.setattr(pane, "CHECK_BUDGET", 1900)
-    actual = shared_cases(store)
-    expected = json.loads(FIXTURES.read_bytes().removeprefix(b"export default "))
+    actual = shared_cases(store, monkeypatch)
+    expected = json.loads(FIXTURES.read_text(encoding="utf-8").removeprefix(FIXTURE_HEADER))
     assert actual == expected
     cases = actual["cases"]
     assert cases["earlier"]["answer"]["window"]["after"]

@@ -30,6 +30,7 @@ export type Entry =
       open: boolean
       command?: string
       diff?: string
+      diff_format?: 'diff'
       reason?: string
       result?: { lines: number; text: string; failed: boolean }
       format?: 'diff'
@@ -56,6 +57,7 @@ export type View = {
   poll_seconds: number
   others: number
   message: string
+  log_unavailable?: true
   strip: Strip | null
   window: Window
 }

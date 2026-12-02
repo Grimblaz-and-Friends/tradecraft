@@ -11,6 +11,8 @@ const controls = atom({ plugin: 'builder-view', key: 'controls' } as const,
 const answer = atom({ plugin: 'builder-view', key: 'view' } as const, null as View | null)
 const readFailed = atom({ plugin: 'builder-view', key: 'read-failed' } as const, false)
 const READ_ERROR = 'Could not read the builder log'
+// A blocked Python read should release the queue before the next normal poll.
+const READ_TIMEOUT_MS = 4000
 
 type Engine = EngineInterface
 
@@ -56,8 +58,13 @@ function refresh($: Engine, state: RefreshState, reopen = false) {
       ...await read($, controls),
     }
     const view = await readCore($, request)
-    await update($, readFailed, () => view === null)
-    if (view) await update($, answer, () => view)
+    await update($, readFailed, () => !view || view.log_unavailable === true)
+    if (view) {
+      const shown = view.log_unavailable && old && old.dispatch === view.dispatch
+        ? { ...view, window: old.window, strip: view.running ? old.strip : view.strip }
+        : view
+      await update($, answer, () => shown)
+    }
     if (reopen || (view?.running && state.visibleDispatch !== view.dispatch)) {
       const shown = view ?? old
       const title = shown?.strip ? `Builder ${shown.strip.change}` : 'Builder'
@@ -85,7 +92,7 @@ async function readCore($: Engine, request: Request): Promise<View | null> {
   try {
     const ran = await $.process.run(['python', '-B', `${$.plugin.root}/core/builder_view.py`, 'view'], {
       stdin: JSON.stringify(request),
-      timeoutMs: 4000,
+      timeoutMs: READ_TIMEOUT_MS,
     })
     if (ran.exitCode !== 0 || ran.isStdoutTruncated) return null
     return JSON.parse(ran.stdout)
@@ -180,7 +187,7 @@ export const register: Register = on => {
         <Button key={row.id} plain label={label} onPress={flip(row.id)} />
         {row.open && <Box paddingLeft={2} flexDirection="column">
           {row.command && <Code source={row.command} />}
-          {row.diff && <Code source={row.diff} format={row.diff.includes('lines omitted') ? 'source' : 'diff'} />}
+          {row.diff && <Code source={row.diff} format={row.diff_format ?? 'source'} />}
           {row.result?.text && <Code source={row.result.text} format={row.format ?? 'source'} />}
           {row.reason && <Text>{row.reason}</Text>}
         </Box>}
@@ -191,7 +198,7 @@ export const register: Register = on => {
     return <Box flexDirection="column">
       <Text bold>{heading}</Text>
       {failed && <Text>{READ_ERROR}. Showing the last read.</Text>}
-      {view.running && view.message && <Text>{view.message}</Text>}
+      {!failed && view.running && view.message && <Text>{view.message}</Text>}
       {page(view.window, 'launch')}
       <Button key="everything" label={selected.everything ? 'Close folds' : 'Show everything'} onPress={change(old => ({
         ...old, everything: !old.everything, open: [],

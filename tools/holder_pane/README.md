@@ -9,12 +9,13 @@ Both Claude Code mods live in tradecraft's repo-only `tools/` and install at **l
 | Path | What it is |
 |---|---|
 | `install.py` | Install, uninstall, and the existing-worktree copy. |
-| `marketplace/.claude-plugin/marketplace.json` | The folder marketplace for `holder-pane` and `builder-view`. |
+| [Marketplace manifest](marketplace/.claude-plugin/marketplace.json) | The folder marketplace for `holder-pane` and `builder-view`. |
 | `marketplace/holder-pane/hooks/register.ts` | The hooks module: a shim that watches the holder's own shell calls, draws, renames and reminds. |
 | `marketplace/holder-pane/core/holder_pane.py` | All the logic, stdlib-only Python, one JSON object in and one out per subcommand. |
 | `marketplace/holder-pane/hooks/register.test.ts` | The shim's behaviours under `claude plugin test`. |
 | `tests/test_holder_pane.py` | pytest for the core and the installer, and static checks of the shim. |
 | `marketplace/builder-view/` | The builder log reader, Claude Code hooks module, type contract and drawing tests. |
+| [Builder view manifest](marketplace/builder-view/.claude-plugin/plugin.json) and [hook registration](marketplace/builder-view/hooks/hooks.json) | The second plugin and the hooks module it loads. |
 | `builder_view_tests/` | In-process checks for the log reader, the drawing fixtures and the two-plugin installer. |
 
 ## Install
@@ -40,7 +41,7 @@ What it does, with the checkout as the working directory:
 - Every call carries `--scope local`. `~/.claude/settings.json` is never written. The CLI's plugin registries (`~/.claude/plugins/known_marketplaces.json` and `installed_plugins.json`) do change: they are registries, not settings.
 - It refuses, and runs nothing, unless `.claude/settings.local.json` is untracked and ignored in that checkout.
 
-**Decisions in force:** the executable is searched where the desktop app keeps it now as well as in its old place, and the first install snapshots the checkout's local file so uninstall can restore it ([D-976](../../docs/architecture/decisions/D-976-2026-11-07-the-holder-pane-works-out-the-holders-own-steps.md)).
+The installer searches the desktop app's current and older locations and snapshots the first local settings file for [uninstall](#uninstall). The installer enables both plugins locally. [D-976](../../docs/architecture/decisions/D-976-2026-11-07-the-holder-pane-works-out-the-holders-own-steps.md), [D-1073](../../docs/architecture/decisions/D-1073-2026-12-02-the-builder-view-follows-the-launch.md).
 
 **Windgust-Questbook** tracks that file today, so the install refuses there. Once Windgust stops tracking it (the holder's Windgust issue, row 8), install there with the same command.
 
@@ -54,6 +55,8 @@ A session started outside the desktop app, without `--project-config-root`, read
 python tools/holder_pane/install.py install --worktree <the existing holder worktree>
 ```
 
+Run the installer in the main checkout first so the copy has both plugins' enabled entries and their marketplace source.
+
 ## Uninstall
 
 ```text
@@ -66,7 +69,7 @@ python tools/holder_pane/install.py uninstall --checkout <main checkout>
 
 It prints whether it kept the shared marketplace, and for which checkout. Session worktrees keep their copied file until they're removed.
 
-**Decisions in force:** the shared registration stays while another checkout's own local file enables the pane, and the local file is restored from a snapshot taken at the first install ([D-976](../../docs/architecture/decisions/D-976-2026-11-07-the-holder-pane-works-out-the-holders-own-steps.md)).
+The shared registration stays while another checkout enables either pane. The first snapshot supports exact restoration, and another enabled local plugin can keep the function-hooks opt-in. [D-976](../../docs/architecture/decisions/D-976-2026-11-07-the-holder-pane-works-out-the-holders-own-steps.md), [D-1073](../../docs/architecture/decisions/D-1073-2026-12-02-the-builder-view-follows-the-launch.md).
 
 ## Updating
 
@@ -84,7 +87,7 @@ Run the [local installer](#install) in each lab repository's main checkout. The 
 
 The shim starts one standard-library Python process per read. That core reads dispatch pointers, request and run records, and their retained logs. It appends to its reduced view from the last complete log line. A replaced or shortened log starts a fresh reduction. Its only writes are atomic cache updates under `~/.tradecraft/status/.pane/builder-view/`. The core imports no shipped code and the shim runs it with `-B`, so a pane drawing adds no bytecode to a running builder's comparison. The shared drawing fixtures verify the request and answer contract without starting a Python process from the drawing suite.
 
-CI runs the in-process tests separately with the start checker so its three-folder ceiling run stays intact. A local `tools/dev.py check` and the no-path `tools/dev.py test` run both. Run the drawing tests with the desktop Claude Code executable and function hooks enabled.
+CI runs the in-process tests separately with the start checker so its whole-suite ceiling run stays intact. A local `tools/dev.py check` and the no-path `tools/dev.py test` run both. Run the drawing tests with the desktop Claude Code executable and function hooks enabled.
 
 ```text
 python -m pytest -p tools.starts.checker tools/holder_pane/builder_view_tests -q
@@ -92,7 +95,26 @@ python -m pytest -p tools.starts.checker tools/holder_pane/builder_view_tests -q
 <desktop claude.exe> plugin test tools/holder_pane/marketplace/builder-view
 ```
 
-**Decision in force** [D-1073](../../docs/architecture/decisions/D-1073-2026-12-02-the-builder-view-follows-the-launch.md).
+When the fixture contract changes, regenerate the shared requests and answers from the test fixture. Run from the repository root in PowerShell with the test dependencies installed.
+
+```powershell
+@'
+import json
+from pathlib import Path
+from runpy import run_path
+from tempfile import TemporaryDirectory
+
+import pytest
+
+fixture = run_path("tools/holder_pane/builder_view_tests/test_builder_view.py")
+with TemporaryDirectory() as home, pytest.MonkeyPatch.context() as patch:
+    cases = fixture["shared_cases"](fixture["Store"](Path(home)), patch)
+    text = fixture["FIXTURE_HEADER"] + json.dumps(cases, indent=2) + "\n"
+    fixture["FIXTURES"].write_bytes(text.encode("ascii"))
+'@ | python -B -
+```
+
+The install and snapshot rules, the launch and drawing design, and the start checker's ceiling govern this view. [D-976](../../docs/architecture/decisions/D-976-2026-11-07-the-holder-pane-works-out-the-holders-own-steps.md), [D-1073](../../docs/architecture/decisions/D-1073-2026-12-02-the-builder-view-follows-the-launch.md), [D-1055](../../docs/architecture/decisions/D-1055-2026-11-29-tests-declare-the-programs-they-start.md).
 
 ## How it behaves
 

@@ -11,7 +11,7 @@ const start = { cwd: 'D:/checkout', surface: null } as SessionStartInput
 
 function world(on: On, initial: string, session = 'holder') {
   const clock = mock.clock(on, { now })
-  const seen = { calls: 0, opened: 0, next: initial, fail: false }
+  const seen = { calls: 0, opened: 0, next: initial, fail: false, logUnavailable: false }
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: session }))
   on('command.register', ($, e) => ({ value: { command: e.name } }))
@@ -36,6 +36,11 @@ function world(on: On, initial: string, session = 'holder') {
     if (typeof input !== 'string') throw new Error('Expected the core request on stdin')
     expect(JSON.parse(input)).toEqual(selected.request)
     const view = seen.next === 'ended' ? { ...selected.answer, running: false } : selected.answer
+    if (seen.logUnavailable) {
+      return { value: { exitCode: 0, stdout: JSON.stringify({ ...view, log_unavailable: true,
+                        window: { ...view.window, entries: [] } }), stderr: '',
+                        isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     return { value: { exitCode: 0, stdout: JSON.stringify(view), stderr: '',
                       isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -169,5 +174,10 @@ test('a failed explicit read shows an error and a later failed poll keeps the la
   await seen.clock.advance(interval)
   await seen.clock.settle()
   expect(await ui.find({ type: 'Text', text: /Could not read the builder log/ })).toBeUndefined()
+  seen.logUnavailable = true
+  await seen.clock.advance(interval)
+  await seen.clock.settle()
+  expect(await ui.find({ type: 'Text', text: /Could not read the builder log/ })).toBeDefined()
+  expect(await ui.find({ type: 'Markdown', text: /builder reply/ })).toBeDefined()
   await ui.unmount()
 })

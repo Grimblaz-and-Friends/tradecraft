@@ -1,3 +1,4 @@
+# Design: tools/holder_pane/README.md#builder-view
 name: ci
 
 on:
@@ -42,5 +43,5 @@ jobs:
           python -m pip install -r requirements-dev.txt
           python -m pytest -p tools.starts.checker tools/tests skills lib/tests -q -n auto --dist loadfile
       - name: Builder view tests
-        # The three-folder suite above is the start checker's ceiling run.
+        # Keep the start checker's whole-suite ceiling run separate.
         run: python -m pytest -p tools.starts.checker tools/holder_pane/builder_view_tests -q
