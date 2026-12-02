@@ -1,4 +1,8 @@
-"""Launch coverage and release decisions over snapshots, with Git proved separately."""
+"""Launch coverage and release decisions over snapshots, with Git proved separately.
+
+Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+Design: lib/DESIGN.md#what-a-launch-comparison-releases
+"""
 import shutil
 from copy import deepcopy
 from pathlib import Path

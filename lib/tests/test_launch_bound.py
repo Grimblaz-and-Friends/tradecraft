@@ -154,6 +154,7 @@ def test_ac8_concurrent_run_nested_tree_git_and_own_root_are_not_flagged(machine
 
 
 def test_ac8_late_starting_run_is_attributed(machine):
+    # Launch from the overlapping run's folder so its file edits are within coverage.
     before = comparison(machine, launcher=machine["registered"])
     bundle(machine, "late", dispatch="e" * 32, root=machine["registered"], holder=OTHER_HOLDER,
            opened=0, closed=None)
@@ -184,6 +185,7 @@ def test_ac8_a_hard_killed_run_is_live_only_up_to_its_last_checkpoint(machine, e
     # Launched an hour ago and never completed; its launcher is not active here.
     bundle(machine, "killed", dispatch="e" * 32, root=machine["registered"], holder=OTHER_HOLDER,
            opened=-3600, closed=None, elapsed=elapsed)
+    # The checkpoint changes the attribution only for an edit the launch can see.
     before = comparison(machine, launcher=machine["registered"])
     (machine["registered"] / "tracked.txt").write_bytes(b"a later edit")
     result = before.finish(60)

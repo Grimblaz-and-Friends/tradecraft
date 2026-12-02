@@ -1,4 +1,4 @@
-"""Which changes in the plugins folder a launch comparison releases.
+"""Which plugin changes and main checkout updates a launch comparison releases.
 
 Every session's runtime keeps some files in the plugins folder up at moments no
 launch controls, and updates installed plugins whole. A change of one of those
@@ -15,7 +15,6 @@ import os
 from pathlib import Path, PurePosixPath
 import stat
 
-# Only these items get plugin upkeep releases. Main checkout updates use their own Git evidence.
 RELEASING_ITEMS = frozenset({"plugins", "launcher-plugin"})
 MARKETPLACES = "known_marketplaces.json"
 INSTALLED = "installed_plugins.json"

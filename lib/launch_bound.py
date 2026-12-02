@@ -376,7 +376,7 @@ def main_clone(root: Path) -> Path | None:
 def coverage_plan(*, root: Path, home: Path, env: dict[str, str], launcher_plugin: Path,
                   store: Path, own_request: Path, refs: bool = False,
                   holder_root: Path | None = None) -> list[dict]:
-    """Read the registered repositories before deciding which folders the launch watches.
+    """Set coverage while the registrations' checkouts can still identify their repositories.
 
     Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
     """
@@ -394,8 +394,7 @@ def coverage_plan(*, root: Path, home: Path, env: dict[str, str], launcher_plugi
                                 store=store, own_request=own_request, rows=active, main_clones=main_clones,
                                 holder_root=holder_root.resolve(strict=False) if holder_root is not None else None)
     if refs:
-        # An independent launch's added holder item watches its rules. Its repository's refs are already covered
-        # when a registration names it, or when it supplies the launcher.
+        # An explicit holder adds file coverage for its rules without extending the repository refs scope.
         checkouts = [Path(item["path"]) for item in plan if item["method"] == "checkout"
                      and (holder_root is None or not item.get("own_holder") or item.get("main")
                           or path_key(Path(item["path"])) == path_key(launcher))]
@@ -682,7 +681,7 @@ def _diff_entries(item: str, top: str, before: dict, after: dict, method: str) -
 
 
 def _main_refs(plan: list[dict], before: dict, after: dict) -> dict[str, tuple[dict, dict]]:
-    """Use only complete pairs of refs snapshots to identify a main checkout's nested copies.
+    """A failed refs read cannot establish the scope of a file exclusion.
 
     Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
     """
@@ -1029,6 +1028,7 @@ DIRECTORY_FORMS = re.compile(
 
 def _git_run(path: Path, timeout: float, *arguments: str):
     # The C locale keeps git's messages in English, which refs_plan reads.
+    # A status read is evidence, so its optional index refresh stays off.
     env = {**os.environ, "LC_ALL": "C", "LANGUAGE": "C", "GIT_OPTIONAL_LOCKS": "0"}
     return run_read(["git", "-C", str(path), *arguments], cwd=Path(path),
                     timeout=timeout, env=env, cleanup_deadline=lifecycle.cleanup_deadline())
@@ -1072,7 +1072,7 @@ def refs_plan(root: Path, checkouts: list[Path]) -> list[dict[str, str]]:
 
 def _git_out(path: Path, end: float, *arguments: str, nul: bool = False,
              allow_no_match: bool = False) -> list[str]:
-    """Bound git reads and keep NUL-delimited paths whole when git supplies them.
+    """Git shares the comparison allowance, and NUL framing preserves paths with newlines.
 
     Design: lib/DESIGN.md#what-a-launch-comparison-releases
     """
@@ -1176,10 +1176,8 @@ def _refs_state(item: dict, end: float) -> dict[str, object]:
 
 
 def _dirty_update_paths(top: Path, end: float, head: str, paths: dict[str, str]) -> set[str]:
-    """Check the index and tracked files against HEAD, and look for recreated deletions.
+    """Checking deleted paths directly catches ignored or untracked recreations without another walk.
 
-    Status has no pathspec-file input. Reading tracked status and index flags, then
-    checking deletions directly, keeps untracked writes from requiring a second walk.
     Design: lib/DESIGN.md#what-a-launch-comparison-releases
     """
     output = _git_out(top, end, "status", "--porcelain=v2", "-z", "--branch", "--no-ahead-behind",
@@ -1215,7 +1213,7 @@ def _dirty_update_paths(top: Path, end: float, head: str, paths: dict[str, str])
 
 
 def _read_default_update(top: Path, end: float, before: str, after: str, remote_ref: str | None) -> dict:
-    """Read Git's evidence before deciding which individual changes match the remote update.
+    """The remote-tracking tip can distinguish a published update from a local commit.
 
     Design: lib/DESIGN.md#what-a-launch-comparison-releases
     """

@@ -50,6 +50,7 @@ class PublishedUpdate:
         git(source, "init", "--initial-branch=main")
         (source / "obsolete").mkdir()
         (source / "obsolete" / "old.txt").write_bytes(b"old\n")
+        # A deleted tracked file can be recreated as ignored, leaving ordinary status quiet.
         (source / ".gitignore").write_bytes(b"obsolete/old.txt\n")
         (source / "tracked.txt").write_bytes(b"before\n")
         (source / "Case.txt").write_bytes(b"name changes case\n")
