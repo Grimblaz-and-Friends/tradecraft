@@ -19,6 +19,7 @@ if str(LIB) not in sys.path:
     sys.path.insert(0, str(LIB))
 
 import launch_bound  # noqa: E402
+import artifact_tree  # noqa: E402
 from release_fixture import HOLDER, OWN, _shown, entrance  # noqa: E402
 from winio import utf8_stdio  # noqa: E402
 
@@ -28,10 +29,11 @@ def git(top: Path, *args: str) -> str:
 
     Design: lib/DESIGN.md#what-a-launch-comparison-releases
     """
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+    env = {**artifact_tree.environment(), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
            "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.com",
            "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.com"}
-    result = subprocess.run(["git", "-C", str(top), *args], env=env, stdin=subprocess.DEVNULL,
+    result = subprocess.run(["git", "-c", "maintenance.auto=false", "-C", str(top), *args],
+                            env=env, stdin=subprocess.DEVNULL,
                             capture_output=True, check=True)
     return result.stdout.decode("utf-8").strip()
 
@@ -160,7 +162,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     with tempfile.TemporaryDirectory(prefix="cover-fixture-") as folder:
         base = Path(folder).resolve()
-        comparison, reading = run(args.scenario, base)
+        with artifact_tree.isolated_git_environment():
+            comparison, reading = run(args.scenario, base)
         print("The run record's launch_comparison:")
         print(_shown(comparison, base))
         print("\nThe entrance reads this launch as: " + (

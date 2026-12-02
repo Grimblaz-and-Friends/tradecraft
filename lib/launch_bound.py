@@ -22,7 +22,6 @@ import os
 from pathlib import Path
 import posixpath
 import re
-import stat
 import subprocess
 import sys
 import tempfile
@@ -352,27 +351,31 @@ def _registry_rows(path: Path) -> list[dict] | None:
     return value["worktrees"]
 
 
-def _git_lines(root: Path, *arguments: str) -> list[str]:
-    try:
-        result = run_read(["git", "-C", str(root), *arguments], cwd=Path(root),
-                          timeout=lifecycle.probe_timeout(),
-                          cleanup_deadline=lifecycle.cleanup_deadline())
-    except (OSError, subprocess.TimeoutExpired, TimeoutError):
-        return []
-    if result.returncode:
-        return []
-    return result.stdout.decode("utf-8", "replace").splitlines()
-
-
 def main_clone(root: Path) -> Path | None:
-    for line in _git_lines(root, "worktree", "list", "--porcelain"):
+    """Tell a stale registration from a failed read so lost main coverage holds the launch.
+
+    Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+    """
+    try:
+        result = _git_run(root, lifecycle.probe_timeout(), "worktree", "list", "--porcelain")
+    except (OSError, subprocess.TimeoutExpired, TimeoutError) as exc:
+        if not root.is_dir():
+            return None
+        raise ValueError(f"main checkout of {root} could not be read: {exc}") from exc
+    if result.returncode:
+        error = result.stderr.decode("utf-8", "replace").strip()
+        if "not a git repository" in error.lower() or not root.is_dir():
+            return None
+        raise ValueError(f"main checkout of {root} could not be read: {error[:300]}")
+    for line in result.stdout.decode("utf-8", "replace").splitlines():
         if line.startswith("worktree "):
             return Path(line[len("worktree "):])
-    return None
+    raise ValueError(f"git did not list a main checkout for {root}")
 
 
 def coverage_plan(*, root: Path, home: Path, env: dict[str, str], launcher_plugin: Path,
-                  store: Path, own_request: Path, refs: bool = False) -> list[dict]:
+                  store: Path, own_request: Path, refs: bool = False,
+                  holder_root: Path | None = None) -> list[dict]:
     """Read the registered repositories before deciding which folders the launch watches.
 
     Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
@@ -385,18 +388,24 @@ def coverage_plan(*, root: Path, home: Path, env: dict[str, str], launcher_plugi
     registered = {path_key(path): path for row in active for path in row.values()}
     main_clones = {key: clone.resolve(strict=False) for key, path in registered.items()
                    if path.is_dir() and (clone := main_clone(path)) is not None}
+    launcher = Path(launcher_plugin).resolve(strict=False)
     plan = coverage_from_values(root=Path(root).resolve(strict=False), home=home, env=env,
-                                launcher_plugin=Path(launcher_plugin).resolve(strict=False),
-                                store=store, own_request=own_request, rows=active, main_clones=main_clones)
+                                launcher_plugin=launcher,
+                                store=store, own_request=own_request, rows=active, main_clones=main_clones,
+                                holder_root=holder_root.resolve(strict=False) if holder_root is not None else None)
     if refs:
-        plan.extend(refs_plan(Path(root), [Path(item["path"]) for item in plan
-                                           if item["method"] == "checkout"]))
+        # An independent launch's added holder item watches its rules. Its repository's refs are already covered
+        # when a registration names it, or when it supplies the launcher.
+        checkouts = [Path(item["path"]) for item in plan if item["method"] == "checkout"
+                     and (holder_root is None or not item.get("own_holder") or item.get("main")
+                          or path_key(Path(item["path"])) == path_key(launcher))]
+        plan.extend(refs_plan(Path(root), checkouts))
     return plan
 
 
 def coverage_from_values(*, root: Path, home: Path, env: dict[str, str], launcher_plugin: Path,
                          store: Path, own_request: Path, rows: list[dict[str, Path]],
-                         main_clones: dict[str, Path]) -> list[dict]:
+                         main_clones: dict[str, Path], holder_root: Path | None = None) -> list[dict]:
     """Keep the checkouts this launch can affect for later sessions or reads for itself.
 
     Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
@@ -425,10 +434,10 @@ def coverage_from_values(*, root: Path, home: Path, env: dict[str, str], launche
         if key != own:
             checkouts[key] = {"item": "checkout:" + str(path), "path": str(path),
                               "method": "checkout", "main": True}
-    for row in rows:
-        holder = row.get("holder_root")
-        if holder is None or "root" not in row or path_key(row["root"]) != own:
-            continue
+    # A neutral consumer tree or artifact copy has no row of its own. Its entrance names the holder.
+    holders = [holder_root] if holder_root is not None else [
+        row["holder_root"] for row in rows if "holder_root" in row and "root" in row and path_key(row["root"]) == own]
+    for holder in holders:
         key = path_key(holder)
         if key != own:
             checkout = checkouts.setdefault(key, {"item": "checkout:" + str(holder), "path": str(holder),
@@ -812,7 +821,11 @@ def compare(plan: list[dict], before: dict, after: dict, *, root: Path, holder_s
             old = (first["copies"].get(checkout) or {}).get("head")
             new = (second["copies"].get(checkout) or {}).get("head")
             if old and new and old != new:
-                reading = _read_default_update(top, limit, old, new, second.get("default_ref"))
+                remote_ref = first.get("default_ref")
+                if remote_ref != second.get("default_ref"):
+                    entry["update_reading_reason"] = "the identified remote default branch changed during the run"
+                    continue
+                reading = _read_default_update(top, limit, old, new, remote_ref)
                 if "reason" in reading:
                     entry["update_reading_reason"] = reading["reason"]
                 else:
@@ -1165,8 +1178,8 @@ def _refs_state(item: dict, end: float) -> dict[str, object]:
 def _dirty_update_paths(top: Path, end: float, head: str, paths: dict[str, str]) -> set[str]:
     """Check the index and tracked files against HEAD, and look for recreated deletions.
 
-    Status has no pathspec-file input. Reading tracked status once and checking only
-    the deleted paths keeps ignored and untracked writes from requiring a second walk.
+    Status has no pathspec-file input. Reading tracked status and index flags, then
+    checking deletions directly, keeps untracked writes from requiring a second walk.
     Design: lib/DESIGN.md#what-a-launch-comparison-releases
     """
     output = _git_out(top, end, "status", "--porcelain=v2", "-z", "--branch", "--no-ahead-behind",
@@ -1175,9 +1188,13 @@ def _dirty_update_paths(top: Path, end: float, head: str, paths: dict[str, str])
         raise ValueError("main checkout HEAD moved after the snapshot")
     dirty = {entry.split(" ", 8)[8] for entry in output if entry.startswith("1 ")}
     dirty.update(entry.split(" ", 10)[10] for entry in output if entry.startswith("u "))
-    tracked = {path_key(Path(path)): path for path, status in paths.items() if status != "D"}
-    # A deleted file can give way to a directory that now has tracked descendants.
-    replacement_dirs = {path_key(parent) for path in tracked.values() for parent in Path(path).parents}
+    # Git can omit changes when its index says to skip the worktree or assume the path is unchanged.
+    flags = _git_out(top, end, "ls-files", "-v", "-z", nul=True)
+    dirty.update(entry[2:] for entry in flags if entry[:1] == "S" or entry[:1].islower())
+    tracked = {Path(path) for path, status in paths.items() if status != "D"}
+    # A deleted file can give way to a tracked file with a different spelling or to a tracked directory.
+    replacement_dirs = {parent for path in tracked for parent in path.parents}
+    replacements = {path.as_posix().casefold(): path for path in tracked | replacement_dirs}
     for path, status in paths.items():
         if status != "D":
             continue
@@ -1186,11 +1203,8 @@ def _dirty_update_paths(top: Path, end: float, head: str, paths: dict[str, str])
             entry = (top / path).lstat()
         except (FileNotFoundError, NotADirectoryError):
             continue
-        key = path_key(Path(path))
-        if stat.S_ISDIR(entry.st_mode) and key in replacement_dirs:
-            continue
-        if replacement := tracked.get(key):
-            # A case-only rename can make both spellings refer to the same file on Windows.
+        if replacement := replacements.get(Path(path).as_posix().casefold()):
+            # Only the filesystem can tell whether two spellings resolve to the same entry.
             try:
                 if os.path.samestat(entry, (top / replacement).lstat()):
                     continue
@@ -1523,7 +1537,7 @@ class Comparison:
                  own_output: Path, own_request: Path, holder_session_id: str | None,
                  dispatch_id: str, home: Path | None = None, store: Path | None = None,
                  refs: bool = False, own_pointer: Path | None = None,
-                 own_row_resnapshot: bool = False):
+                 own_row_resnapshot: bool = False, holder_root: Path | None = None):
         import dispatch_record as records
         self.root, self.own_output, self.dispatch_id = Path(root), Path(own_output), dispatch_id
         self.holder_session_id = holder_session_id
@@ -1534,7 +1548,7 @@ class Comparison:
         self.plan = coverage_plan(root=self.root, home=self.home,
                                   env=dict(os.environ if env is None else env),
                                   launcher_plugin=launcher_plugin, store=self.store,
-                                  own_request=own_request, refs=refs)
+                                  own_request=own_request, refs=refs, holder_root=holder_root)
         if own_pointer is not None:
             # A stretch launch's pointer is what its tree check reads, so removing or rewriting it is
             # held as the request record's would be. Design: lib/DESIGN.md#a-builders-own-checks-and-writes

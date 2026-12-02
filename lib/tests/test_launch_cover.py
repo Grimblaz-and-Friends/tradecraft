@@ -2,7 +2,9 @@
 import shutil
 from copy import deepcopy
 from pathlib import Path
+import stat
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,6 +12,7 @@ LIB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LIB))
 import launch_bound  # noqa: E402
 import launch_release  # noqa: E402
+import dispatch_implementer  # noqa: E402
 from cover_fixture import PublishedUpdate, git  # noqa: E402
 from program_starts import may_start  # noqa: E402
 from release_fixture import HOLDER, OWN, entrance  # noqa: E402
@@ -134,6 +137,35 @@ def test_the_checkout_the_entrance_runs_from_stays_watched(layout):
         ("launcher-plugin", str(path))]
 
 
+def test_neutral_launch_watches_the_holder_named_by_its_entrance(layout):
+    settings, main, second, _, nested, beside = layout
+    holder = settings["rows"][0]["holder_root"]
+    settings.update(root=settings["launcher_plugin"] / "consumer", holder_root=holder)
+    plan = plan_with_refs(settings, main, second)
+    states = (refs(main, *nested), refs(second, *beside))
+    before = snapshot(plan, settings, *states)
+    path = holder / "base.txt"
+    path.write_bytes(b"edit to the holder's checkout\n")
+    result = compare(plan, settings, before, snapshot(plan, settings, *states))
+    assert [finding["path"] for finding in result["findings"]] == [str(path)]
+
+
+def test_failed_main_discovery_cannot_leave_a_covered_repository_unwatched(layout, monkeypatch):
+    settings, _, _, _, _, _ = layout
+    registered = settings["rows"][0]["root"]
+    monkeypatch.setattr(launch_bound, "_registry_rows", lambda _: [{"active": True, "root": str(registered)}])
+    def failed_git(*args, **kwargs):
+        return SimpleNamespace(returncode=128, stdout=b"", stderr=b"fatal: could not read worktree state")
+
+    monkeypatch.setattr(launch_bound, "_git_run", failed_git)
+    monkeypatch.setattr(launch_bound, "run_read", failed_git)
+    args = SimpleNamespace(stage="build", holder_session_id=HOLDER)
+    comparison, reason = dispatch_implementer._plan_comparison(
+        args, registered, {}, settings["store"] / "result.md", settings["own_request"], OWN, None)
+    assert comparison is None
+    assert "main checkout" in reason and "could not read worktree state" in reason
+
+
 @pytest.mark.parametrize("listing", ["before", "after", "unknown", "uncompared"])
 def test_only_confirmed_worktree_leftovers_are_excluded(layout, listing):
     settings, main, _, sessions, nested, _ = layout
@@ -222,13 +254,45 @@ def test_the_entrance_holds_only_the_extra_file_after_an_update(layout, monkeypa
         assert result["status"] == "clean" and reading == {"status": "clear", "state": "clear", "owed": []}
 
 
+def test_an_update_cannot_use_a_different_default_branch_identified_after_the_run(layout, monkeypatch):
+    settings, main, _, _, nested, _ = layout
+    plan = plan_with_refs(settings, main)
+    before = snapshot(plan, settings, refs(main, *nested))
+    path = main / "tracked.txt"
+    path.write_bytes(b"change from a different branch\n")
+    state = refs(main, *nested, head="b" * 40) | {"default_ref": "refs/remotes/origin/another"}
+    monkeypatch.setattr(launch_bound, "_read_default_update", lambda *_: update_reading())
+    result = compare(plan, settings, before, snapshot(plan, settings, state))
+    assert result["released"] == []
+    assert [finding["path"] for finding in result["findings"]] == [str(path)]
+
+
+@pytest.mark.parametrize("alias", [True, False])
+def test_a_recreated_name_is_dirty_unless_it_resolves_to_the_renamed_file(tmp_path, monkeypatch, alias):
+    old, new = tmp_path / "Case.txt", tmp_path / "case.txt"
+    lstat = Path.lstat
+
+    def file_identity(path):
+        if path.parent != tmp_path or path.name not in {old.name, new.name}:
+            return lstat(path)
+        return SimpleNamespace(st_dev=1, st_ino=1 if alias or path.name == new.name else 2,
+                               st_mode=stat.S_IFREG)
+
+    monkeypatch.setattr(launch_bound, "_git_out", lambda *args, **kwargs: ["# branch.oid tip"]
+                        if args[2] == "status" else ["H case.txt"])
+    monkeypatch.setattr(launch_bound, "path_key", str)
+    monkeypatch.setattr(Path, "lstat", file_identity)
+    assert launch_bound._dirty_update_paths(tmp_path, float("inf"), "tip", {old.name: "D", new.name: "A"}) == (
+        set() if alias else {old.name})
+
+
 @pytest.fixture(scope="module")
 @may_start(13)
 def published(tmp_path_factory):
     return PublishedUpdate(tmp_path_factory.mktemp("published-update"))
 
 
-@pytest.mark.starts(30)
+@pytest.mark.starts(37)
 def test_git_reads_remote_ancestry_and_working_tree_and_index_changes(published):
     main, old, new = published.main, published.before, published.after
     git(main, "merge", "--ff-only", "origin/main")
@@ -247,9 +311,12 @@ def test_git_reads_remote_ancestry_and_working_tree_and_index_changes(published)
     (main / "pkg" / "new.txt").write_bytes(b"staged edit\n")
     git(main, "add", "pkg/new.txt")
     (main / "pkg" / "new.txt").write_bytes(b"added\n")
+    git(main, "update-index", "--assume-unchanged", "tracked.txt")
+    git(main, "update-index", "--skip-worktree", "case.txt")
     reading = launch_bound._read_default_update(main, float("inf"), old, new, ref)
-    assert reading["dirty"] == {"obsolete/old.txt", "tracked.txt", "pkg/new.txt"}
+    assert reading["dirty"] == {"obsolete/old.txt", "tracked.txt", "pkg/new.txt", "case.txt"}
 
+    git(main, "update-index", "--no-assume-unchanged", "--no-skip-worktree", "tracked.txt", "case.txt")
     git(main, "commit", "-am", "Local commit")
     local = git(main, "rev-parse", "HEAD")
     reading = launch_bound._read_default_update(main, float("inf"), new, local, ref)

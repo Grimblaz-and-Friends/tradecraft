@@ -528,13 +528,17 @@ def _stretch_parts(args, child_env: dict, dispatch_id: str, request_path: Path, 
 
 
 def _plan_comparison(args, root: Path, env: dict, output: Path, request_path: Path, dispatch_id: str,
-                     pointer: Path | None):
-    """The launch's before-and-after comparison, or None and why it could not be planned."""
+                     pointer: Path | None, *, holder_root: Path | None = None):
+    """Keep the holder in coverage even when an artifact author runs in an independent copy.
+
+    Design: lib/DESIGN.md#the-launchs-working-copies-and-branches
+    """
     try:
         return launch_bound.Comparison(
             root=root, env=env, launcher_plugin=Path(__file__).resolve().parent.parent, own_output=output,
             own_request=request_path, holder_session_id=args.holder_session_id, dispatch_id=dispatch_id,
-            refs=True, own_pointer=pointer, own_row_resnapshot=args.stage == STRETCH), None
+            refs=True, own_pointer=pointer, own_row_resnapshot=args.stage == STRETCH,
+            holder_root=holder_root), None
     except (OSError, ValueError, TypeError) as exc:
         return None, f"coverage could not be planned: {exc}"
 
@@ -1191,8 +1195,9 @@ def _run_implementer(args: argparse.Namespace, deadline) -> int:
                     write_bound_notice=bound_notice)
                 write_guard_log = Path(intent["write_guard"]["log"])
                 args.stretch_guard_log = write_guard_log
-                comparison, comparison_error = _plan_comparison(args, root, child_env, output, request_path,
-                                                                dispatch_id, pointer)
+                comparison, comparison_error = _plan_comparison(
+                    args, root, child_env, output, request_path, dispatch_id, pointer,
+                    holder_root=Path(copy["holder_root"]) if copy else None)
                 request["write_bound"] = launch_bound.write_bound_record(
                     file_tools=launch_bound.file_tools_record(intent["write_guard"], intent["override_sha256"]),
                     memory=launch_bound.memory_record(), comparison=comparison, comparison_error=comparison_error)
