@@ -47,6 +47,7 @@ CLAUDE_TYPES = frozenset({"system", "assistant", "user", "tool_progress", "resul
 MAIN_ARGUMENTS = ("file_path", "notebook_path", "pattern", "path", "skill", "command", "url", "query", "prompt")
 HAND_NOT_MEASURED = ("a builder started by hand isn't measured: the owner started that session and sees it "
                      "there, and no launch records its time, limit or steps")
+OUTCOME_NOTE = "the run outcome alone says nothing about readiness"
 WAIT_SENTENCE = ("Start this in your runtime's background, so that only its end wakes you; don't read its lines "
                  "or check on the builder while it runs, though you may answer the owner meanwhile. It ends at "
                  "each check-in the builder's lease schedules, at the interval its request record names, and "
@@ -301,10 +302,13 @@ class Launch:
     def builder_started(self) -> datetime | None:
         """When the builder itself started, which can be minutes after the launch while its launcher prepares.
 
-        The launcher counts its elapsed checkpoint from that start and rewrites the record with it, so the record's
-        write time less that count is the start. It is held between the launch and the end of the launch's
-        preflight cap, the latest the launcher may start it, so a launcher that stopped writing can't move it on.
+        A lease records its start directly. Otherwise the launcher counts its elapsed checkpoint from that start,
+        so the record's write time less that count is the start, held between the launch and its preflight cap.
         """
+        held = self.run.get("lease")
+        started = _moment(held.get("started_at")) if self.lease is not None and isinstance(held, dict) else None
+        if started is not None:
+            return started
         launched = self.started
         elapsed = _number(self.run.get("elapsed_checkpoint_seconds"))
         if launched is None or elapsed is None or self.run_written is None:
@@ -341,18 +345,17 @@ class Launch:
 def reading(launch: Launch, now: datetime) -> dict[str, object]:
     """The facts the wait's status line and the "with builder" decision both show, from one read of the records.
 
-    Running time is counted to the run's completion where it completed; quiet is since the log's latest
+    Running time counts from the builder's own start to the run's completion or now; quiet is since the log's latest
     assistant or user record, when the builder last began or finished a step or wrote a reply (for a Codex
     builder, also when its reviewer judged a step), never the log's last write, which heartbeats keep fresh.
     """
     end = _moment(launch.run.get("completed_at")) or now
-    started = launch.started
+    started = launch.builder_started
     log = launch.log
     last = log.steps[-1] if log and log.steps else None
-    since = (log.activity if log and log.activity else None) or started
+    since = (log.activity if log and log.activity else None) or launch.started
     running_step = None
-    if (last is not None and last.identity is not None and last.identity not in log.finished and last.at is not None
-            and not launch.completed):
+    if last is not None and _unfinished(log, last) and last.at is not None and not launch.completed:
         running_step = max(0, int((end - last.at).total_seconds()))
     readable = None if log is None else log.readable
     leased = launch.lease
@@ -396,14 +399,14 @@ def check_of(command: str | None) -> dict | None:
 
 
 def _unfinished(log: Log, step: Step) -> bool:
-    return step.identity is not None and step.identity not in log.finished and step.at is not None
+    return step.identity is not None and step.identity not in log.finished
 
 
 def running(launch: Launch, now: datetime) -> dict | None:
     log = launch.log
     last = next((step for step in reversed(log.steps) if not step.helper), None) if log else None
     # A stopped builder's step isn't running, whatever its log last said.
-    if last is None or not _unfinished(log, last) or launch.completed or launch.stopped():
+    if last is None or last.at is None or not _unfinished(log, last) or launch.completed or launch.stopped():
         return None
     held = launch.run.get("lease") if isinstance(launch.run.get("lease"), dict) else {}
     awake, started = _number(held.get("awake_seconds_run")), launch.builder_started
@@ -473,7 +476,7 @@ def _span(seconds) -> str:
 _lease_span = lease.span
 
 
-def status_line(work: str, values: dict) -> str:
+def status_line(work: str, values: dict, *, step_cut_off: bool = False) -> str:
     running = "running " + (_span(values["running_seconds"]) if values["running_seconds"] is not None else "for an "
                             "unread time")
     if values.get("lease_seconds"):
@@ -489,7 +492,9 @@ def status_line(work: str, values: dict) -> str:
     line = f"builder for {work}: {running}{limit}, {quiet}, {steps}"
     if values["last_step"]:
         line += f"; last: {values['last_step']}"
-        if values["last_step_running_seconds"] is not None:
+        if step_cut_off:
+            line += " (cut off)"
+        elif values["last_step_running_seconds"] is not None:
             line += f" (running {_span(values['last_step_running_seconds'])})"
     return line
 
@@ -548,12 +553,17 @@ class Waiter:
     def _status(self) -> None:
         self.say(status_line(self.work, reading(self.launch, self.clock())))
 
-    def _ended(self, text: str, then: str = "decision") -> int:
+    def _ended(self, text: str, then: str = "decision", *, builder_ended: bool = False) -> int:
         self._steps()
+        log = self.launch.log
+        # The wait can end while the builder runs on, so only a builder's end can cut its step off.
+        step_cut_off = bool(builder_ended and "builder log" not in self.failing
+                            and log and log.steps and _unfinished(log, log.steps[-1]))
+        status = status_line(self.work, reading(self.launch, self.clock()), step_cut_off=step_cut_off)
         command = self.next.get(then)
         follow = ((f"; run {command}" if then == "check-in" else f"; read the decision once: {command}")
                   if command else "")
-        self.say(f"{text}; {status_line(self.work, reading(self.launch, self.clock()))}{follow}")
+        self.say(f"{text}; {status}{follow}")
         return 0
 
     def check_in_due(self) -> datetime | None:
@@ -591,13 +601,13 @@ class Waiter:
                 launch.log.activity = max(filter(None, (launch.log.activity, had_log.activity)), default=None)
                 self.say("the builder started a new attempt; its steps follow from the new log")
             if launch.completed:
-                return self._ended(self._outcome())
+                return self._ended(self._outcome(), builder_ended=True)
             if launch.stopped():
                 # The launcher may have completed the record as it exited; read it once more before saying it didn't.
                 self._try("run record", launch.pointer.get("run"), launch.read_run)
                 if launch.completed:
-                    return self._ended(self._outcome())
-                return self._ended("the builder's launch ended without completing its record")
+                    return self._ended(self._outcome(), builder_ended=True)
+                return self._ended("the builder's launch ended without completing its record", builder_ended=True)
             now = self.clock()
             bound = launch.bound
             if bound is not None and now >= bound:
@@ -625,7 +635,7 @@ class Waiter:
         run = self.launch.run
         cause = f", {run['interruption_cause']}" if run.get("interruption_cause") else ""
         return (f"the builder's run ended: {run.get('lifecycle') or 'completed'}, "
-                f"{run.get('outcome') or 'no outcome recorded'}{cause}")
+                f"{run.get('outcome') or 'no outcome recorded'}{cause} ({OUTCOME_NOTE})")
 
 
 def _launched(store: Path, work: str, instalment: str | None) -> tuple[list[dict], list[dict]]:
@@ -653,7 +663,8 @@ def _last_ended(store: Path, work: str, instalment: str | None = None) -> str | 
         return f"its latest builder launch, {request.get('dispatch_id')}, ended without completing its record"
     cause = f", {run['interruption_cause']}" if run.get("interruption_cause") else ""
     return (f"its latest builder launch, {request.get('dispatch_id')}, ended at {run['completed_at']}: "
-            f"{run.get('lifecycle') or 'completed'}, {run.get('outcome') or 'no outcome recorded'}{cause}")
+            f"{run.get('lifecycle') or 'completed'}, {run.get('outcome') or 'no outcome recorded'}{cause} "
+            f"({OUTCOME_NOTE})")
 
 
 def wait(store, repo: str, issue: int, *, instalment: str | None = None, out=None, clock=None, sleep=None,

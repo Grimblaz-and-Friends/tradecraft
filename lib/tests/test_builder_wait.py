@@ -33,6 +33,7 @@ import codex_log  # noqa: E402
 from dispatch_lifecycle import atomic_record  # noqa: E402
 import dispatch_record as records  # noqa: E402
 import launch_tree  # noqa: E402
+import lease  # noqa: E402
 import run_lifecycle as lifecycle  # noqa: E402
 import work  # noqa: E402
 
@@ -79,6 +80,7 @@ class Clock:
 
     def __init__(self, start: datetime):
         self.now, self.events, self.sleeps, self.latest = start, [], [], start
+        self.stop_at = start + timedelta(hours=2)
 
     def __call__(self) -> datetime:
         self.latest = max(self.latest, self.now)
@@ -97,7 +99,7 @@ class Clock:
             self.now = max(self.now, moment)
             action()
         self.now = target
-        assert self.now < T0 + timedelta(hours=2), "the wait ran on"
+        assert self.now < self.stop_at, "the wait ran on"
 
 
 class Out:
@@ -139,8 +141,9 @@ class Builder:
 
     def __init__(self, clock: Clock, child, *, launched: datetime, limit: float = LIMIT,
                  form: str | None = builder_wait.CLAUDE_FORM, instalment=None, run_record: bool = True,
-                 handed_limit: float | None = None):
+                 handed_limit: float | None = None, preflight: timedelta = timedelta(0), leased: bool = False):
         self.clock, self.child, self.launched = clock, child, launched
+        self.started = launched + preflight
         self.store = records.default_record_root()
         self.dispatch_id = uuid.uuid4().hex
         output = self.store / f"handoff-{self.dispatch_id}" / "result.md"
@@ -151,6 +154,8 @@ class Builder:
             permission_boundary="fixture", root=None, now=launched)
         request.update(handoff={"timeout_seconds": handed_limit or limit}, caller_limit_seconds=limit,
                        instalment=instalment)
+        if leased:
+            request["handoff"] = {"lease": lease.block()}
         self.request = records.sidecar(output, ".request.json")
         records.write_json(self.request, request)
         self.run = records.sidecar(output, ".run.json")
@@ -161,6 +166,8 @@ class Builder:
                        "elapsed_checkpoint_seconds": 0,
                        "attempts": [{"vendor": "claude", "stdout": str(self.log),
                                      **({"source_format": form} if form else {})}]}
+        if leased:
+            self.record["lease"] = {"started_at": self.started.isoformat()}
         if run_record:
             self.checkpoint()
         self.pointer = launch_tree.write_pointer(
@@ -169,7 +176,7 @@ class Builder:
         self.calls = 0
 
     def checkpoint(self) -> None:
-        self.record["elapsed_checkpoint_seconds"] = (self.clock.now - self.launched).total_seconds()
+        self.record["elapsed_checkpoint_seconds"] = (self.clock.now - self.started).total_seconds()
         atomic_record(self.run, self.record)
         # The wait reads the builder's start from the record's write time, which is the stand-in clock's here.
         os.utime(self.run, (self.clock.now.timestamp(), self.clock.now.timestamp()))
@@ -224,7 +231,8 @@ def test_the_wait_ends_no_earlier_than_its_builder_and_within_a_minute_after(lau
     clock = Clock(T0)
     launched = T0 - timedelta(seconds=LIMIT - 40) if way == "limit" else T0 - timedelta(hours=2)
     builder = Builder(clock, launcher(), launched=launched)
-    clock.at(0, lambda: builder.step("Bash", {"command": "make", "description": "Build the job"}))
+    cut_off = way in ("limit", "crash")
+    clock.at(0, lambda: builder.step("Bash", {"command": "make", "description": "Build the job"}, result=not cut_off))
     end = {"ready": 43, "stopped": 43, "limit": 41, "crash": 43}[way]
     clock.at(end, {"ready": lambda: builder.complete("success"), "stopped": lambda: builder.complete("failed"),
                    # The launcher stops its builder at the limit and completes the record within its reserve.
@@ -238,6 +246,8 @@ def test_the_wait_ends_no_earlier_than_its_builder_and_within_a_minute_after(lau
                             "stopped": "the builder's run ended: completed, failed",
                             "limit": "the builder's run ended: completed, interrupted, ceiling",
                             "crash": "the builder's launch ended without completing its record"}[way])
+    assert last.endswith("last: Bash: Build the job" + (" (cut off)" if cut_off else ""))
+    assert ("run outcome alone says nothing about readiness" in last) == (way != "crash")
     if way == "crash":
         assert "completed_at" not in json.loads(builder.run.read_bytes())
 
@@ -645,22 +655,19 @@ def test_a_command_with_no_description_is_named_by_its_first_line_and_marked_whe
 def test_a_builder_started_after_its_launchers_preflight_is_waited_on_to_its_own_limit(launcher):
     """The launcher writes the request, prepares for two minutes, then starts the builder, and counts from then."""
     clock = Clock(T0)
-    builder = Builder(clock, launcher(), launched=T0 - timedelta(seconds=LIMIT - 30))
     preflight = timedelta(minutes=2)
-
-    def checkpoint() -> None:
-        # The elapsed checkpoint counts from the builder's start; the record's write time is the moment it was written.
-        builder.record["elapsed_checkpoint_seconds"] = (clock.now - builder.launched - preflight).total_seconds()
-        atomic_record(builder.run, builder.record)
-        os.utime(builder.run, (clock.now.timestamp(), clock.now.timestamp()))
-    builder.checkpoint = checkpoint
-    checkpoint()
+    builder = Builder(clock, launcher(), launched=T0 - timedelta(seconds=LIMIT - 30), preflight=preflight)
+    values = builder_wait.read_once(json.loads(builder.pointer.read_bytes()), clock())
+    assert values["started_at"] == builder.started.isoformat()
+    assert values["running_seconds"] == LIMIT - 30 - preflight.total_seconds()
     for second in range(5, 200, 5):
-        clock.at(second, checkpoint)
+        clock.at(second, builder.checkpoint)
     # Stopped at its own limit, 30 s plus the preflight from now, and completed within the reserve.
     clock.at(30 + 120 + 20, lambda: builder.complete("interrupted", "ceiling"))
     code, out = watch(clock)
     assert code == 0 and out.texts()[-1].startswith("the builder's run ended: completed, interrupted, ceiling")
+    assert "running 7h57m of 8h00m" in out.texts()[0]
+    assert "running 8h00m of 8h00m" in out.texts()[-1]
     assert T0 + timedelta(seconds=170) <= clock.now <= T0 + timedelta(seconds=230)
 
 
@@ -685,7 +692,8 @@ def test_with_no_builder_of_an_instalment_running_the_wait_names_that_instalment
     Builder(clock, launcher(), launched=T0 - timedelta(hours=1), instalment="b")
     code, out = watch(clock, instalment="a")
     assert code == 0 and out.texts() == [f"no launched builder of {WORK} is running; its latest builder launch, "
-                                         f"{ended.dispatch_id}, ended at {T0.isoformat()}: completed, success"]
+                                         f"{ended.dispatch_id}, ended at {T0.isoformat()}: completed, success "
+                                         "(the run outcome alone says nothing about readiness)"]
 
 
 # --- A Codex builder's log reads as a Claude builder's does (lib/DESIGN.md#a-codex-builder) ---------------------
@@ -811,7 +819,8 @@ def read_launch(builder) -> builder_wait.Launch:
     return launch
 
 
-def test_a_codex_builders_log_written_by_its_launcher_prints_each_step_once_in_order():
+@pytest.mark.parametrize("returned", [True, False])
+def test_a_codex_builders_log_written_by_its_launcher_prints_each_step_once_in_order(returned):
     """C7: the wait over a Codex launch log reads its steps, and quiet counts from its last activity."""
     clock = Clock(T0)
     with ExitStack() as stack:
@@ -821,6 +830,9 @@ def test_a_codex_builders_log_written_by_its_launcher_prints_each_step_once_in_o
         builder.end(builder.begin(1, "git status"))
         clock.now = T0
         items, rest = {}, {}
+        changed = {"id": "patch_1", "type": "fileChange", "changes": [{"path": "lib/task.py"}]}
+        clock.at(5, lambda: builder.notify("item/started", item=changed))
+        clock.at(6, lambda: builder.notify("item/completed", item=changed))
 
         def approved():
             items[2] = builder.begin(2, "Set-Content ../outside.txt x")
@@ -833,22 +845,25 @@ def test_a_codex_builders_log_written_by_its_launcher_prints_each_step_once_in_o
         clock.at(20, lambda: rest.update(tail=builder.notify("item/started", hold=40, item=third)))
         clock.at(27, lambda: builder.growing.output("stdout", rest["tail"]))
         clock.at(28, lambda: builder.review(third, "declined"))
-        clock.at(30, lambda: builder.end(third, 1))
+        if returned:
+            clock.at(30, lambda: builder.end(third, 1))
         clock.at(40, lambda: builder.reply("The merge was declined."))
         clock.at(400, builder.growing.finish)
         code, out = watch(clock)
     assert code == 0 and not out.texts("the builder's log isn't")
     assert out.texts("earlier step:") == ["earlier step: Shell: git status"]
     printed = [(at, text) for at, text in out.lines if text.startswith("step:")]
-    assert [text for _at, text in printed] == ["step: Shell: Set-Content ../outside.txt x",
+    assert [text for _at, text in printed] == ["step: fileChange: lib/task.py", "step: Shell: Set-Content ../outside.txt x",
                                                "step: Shell: gh pr merge 5 ..."]
-    assert T0 + timedelta(seconds=27) <= printed[1][0] <= T0 + timedelta(seconds=27 + 60)
+    assert T0 + timedelta(seconds=27) <= printed[-1][0] <= T0 + timedelta(seconds=27 + 60)
     status = out.texts("builder for ")
     assert status[0] == f"builder for {WORK}: running 1h00m of 8h00m, quiet 10m, 1 step; last: Shell: git status"
     # Quiet from the reply at 40 s, not from the launch's start nor the log's last write.
-    assert status[1] == (f"builder for {WORK}: running 1h05m of 8h00m, quiet 4m, 3 steps; "
-                         "last: Shell: gh pr merge 5 ...")
+    mark = "" if returned else " (running 4m)"
+    assert status[1] == (f"builder for {WORK}: running 1h05m of 8h00m, quiet 4m, 4 steps; "
+                         f"last: Shell: gh pr merge 5 ...{mark}")
     assert out.texts()[-1].startswith("the builder's run ended: completed")
+    assert out.texts()[-1].endswith("last: Shell: gh pr merge 5 ..." + ("" if returned else " (cut off)"))
 
 
 def test_a_codex_builders_reading_counts_its_steps_and_quiet_and_an_unknown_record_changes_nothing():
