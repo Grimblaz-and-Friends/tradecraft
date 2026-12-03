@@ -1,4 +1,4 @@
-"""Which changes in the plugins folder a launch comparison releases.
+"""Which plugin changes and main checkout updates a launch comparison releases.
 
 Every session's runtime keeps some files in the plugins folder up at moments no
 launch controls, and updates installed plugins whole. A change of one of those
@@ -12,11 +12,9 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import stat
 
-# The runtime keeps files up only in the plugins folder and the launcher's own plugin root; a
-# registered checkout is a change's tree, whose every write the comparison exists to catch.
 RELEASING_ITEMS = frozenset({"plugins", "launcher-plugin"})
 MARKETPLACES = "known_marketplaces.json"
 INSTALLED = "installed_plugins.json"
@@ -539,10 +537,55 @@ def classify(changes: list[dict], tops: dict[str, str], *, records: tuple[dict, 
     return released, reasons
 
 
-def release(plan: list[dict], changes: list[dict], before: dict, after: dict, *,
+def default_branch_releases(plan: list[dict], changes: list[dict], updates: dict, *,
+                            entry_of, windows: bool, check=None) -> dict[int, dict]:
+    """Release the published update path by path so later edits still hold.
+
+    Design: lib/DESIGN.md#what-a-launch-comparison-releases
+    """
+    eligible = {}
+    for item in plan:
+        name = item["item"]
+        reading = updates.get(name)
+        if not item.get("main") or item.get("own_holder") or not reading:
+            continue
+        if not (reading["forward"] and reading["on_remote"]):
+            continue
+        changed = {_normal(path, windows) for path in reading["changed"]}
+        dirty = {_normal(path, windows) for path in reading["dirty"]}
+        # The update owns its new or emptied folders even when it doesn't own every file in them.
+        folders = {str(parent) for path in changed for parent in PurePosixPath(path).parents}
+        branch = reading["ref"].removeprefix("refs/remotes/")
+        basis = f"fast-forward {reading['before'][:7]}..{reading['after'][:7]} to {branch}"
+        eligible[name] = (item["path"], changed - dirty, folders, basis)
+    released = {}
+    if not eligible:
+        return released
+    for index, change in enumerate(changes):
+        if check is not None:
+            check()
+        if change["item"] not in eligible or change["change"] not in {"added", "removed", "modified"}:
+            continue
+        top, clean, folders, basis = eligible[change["item"]]
+        parts = _relative(change["path"], top, windows)
+        if not parts:
+            continue
+        path = _normal("/".join(parts), windows)
+        is_folder = entry_of(change) == "dir"
+        if (is_folder and change["change"] in {"added", "removed"} and path in folders) or (
+                not is_folder and path in clean):
+            released[index] = {"kind": "default-branch-update", "basis": basis}
+    return released
+
+
+def release(plan: list[dict], changes: list[dict], before: dict, after: dict, *, updates: dict | None = None,
             windows: bool = os.name == "nt", check=None) -> tuple[dict[int, dict], dict[int, str]]:
-    """``classify`` over one live comparison: its plan's tops, its snapshots' entries and install records."""
-    tops = {item["item"]: item["path"] for item in plan if item["item"] in RELEASING_ITEMS}
+    """Use version and update evidence from the comparison before crediting another run.
+
+    Design: lib/DESIGN.md#what-a-launch-comparison-releases
+    """
+    tops = {item["item"]: item["path"] for item in plan
+            if item["item"] in RELEASING_ITEMS or item.get("main")}
     records = ((before.get("plugins") or {}).get("install_records"),
                (after.get("plugins") or {}).get("install_records"))
 
@@ -563,8 +606,12 @@ def release(plan: list[dict], changes: list[dict], before: dict, after: dict, *,
         return _regular_bytes(Path(change["path"]), HEADER_BYTES)
 
     real_top = os.path.realpath(tops["plugins"]) if "plugins" in tops else None
-    return classify(changes, tops, records=records, entry_of=entry_of, windows=windows, check=check,
-                    real_top=real_top, header_of=header_of)
+    released, reasons = classify(changes, tops, records=records, entry_of=entry_of, windows=windows, check=check,
+                                 real_top=real_top, header_of=header_of)
+    if updates:
+        released.update(default_branch_releases(plan, changes, updates, entry_of=entry_of, windows=windows,
+                                                check=check))
+    return released, reasons
 
 
 def classify_recorded(findings: list[dict], coverage: list[dict], *, windows: bool = os.name == "nt"
