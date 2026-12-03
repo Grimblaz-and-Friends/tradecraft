@@ -13927,6 +13927,7 @@ def _stretch_window(path: Path) -> dict:
 def _launch_unconfirmed_detail(out: Path) -> str:
     # The detached launcher has its own cap, so the entrance's expired clock cannot date its end.
     started = lease.moment(_stretch_window(out).get("called_at"))
+    # A detached stretch takes the default cap and may only just have started when its window is unreadable.
     cap = timedelta(seconds=lifecycle.PREFLIGHT_CAP_SECONDS)
     if started is None:
         retry_at = (datetime.now(timezone.utc) + cap).isoformat(timespec="seconds")
@@ -13937,6 +13938,7 @@ def _launch_unconfirmed_detail(out: Path) -> str:
     return ("the launcher wrote no request record and pointer within the entrance's cap; "
             f"{timing}. In this turn, read the bundle's launcher.out, launcher.err and launcher.exit, "
             "then read the decision once to confirm the launch. This read is for launch confirmation only. "
+            "The wait's schedule governs check-ins once the builder starts. "
             "Follow the stretch reference's launch-unconfirmed instructions.")
 
 
@@ -14486,7 +14488,6 @@ def _launch_stretch(state, args, store, implementation_root, branch, block, text
         time.sleep(LAUNCH_CONFIRM_POLL_SECONDS)
     window = _stretch_window(out)
     if window:
-        # The launcher's latest return assumes nobody renews the lease, so the line says that beside it.
         window["lease"] = {**block["lease"], "note": "the latest return holds only where nobody renews the lease; "
                            "a builder renewed at each check-in runs on to ready"}
         print("implementer: window " + json.dumps(window, ensure_ascii=True), flush=True)

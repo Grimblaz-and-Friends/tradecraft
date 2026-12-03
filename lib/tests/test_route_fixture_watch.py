@@ -83,6 +83,7 @@ def test_a_watched_builder_is_read_as_its_records_say_and_the_wait_ends_with_it(
     waited = lines(out, "wait| ")
     assert waited[0].split(" ", 1)[1].startswith("builder for o/r#5: running ")
     assert waited[-1].split(" ", 1)[1].startswith(ENDS[name])
+    # The stand-in returns its last step before crashing. Only the limit takes it while that step is open.
     assert ("(cut off)" in waited[-1]) == (name == "watch-limit")
     assert ("run outcome alone says nothing about readiness" in waited[-1]) == (name != "watch-crash")
     # The decision taken while the stand-in ran agrees with the stand-in's own records at that moment.
@@ -95,6 +96,7 @@ def test_a_watched_builder_is_read_as_its_records_say_and_the_wait_ends_with_it(
             break
         block.append(line)
     records = json.loads("\n".join(block))
+    # The stand-in counts from launch and samples elapsed just before writing the checkpoint the decision reads.
     assert abs(datetime.fromisoformat(detail["started_at"]) -
                datetime.fromisoformat(records["run"]["launched_at"])) < timedelta(seconds=2)
     assert detail["limit_seconds"] == records["request_limit_seconds"] == work.DEFAULT_STRETCH_TIMEOUT_SECONDS

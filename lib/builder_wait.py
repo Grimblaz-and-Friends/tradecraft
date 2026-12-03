@@ -54,8 +54,9 @@ WAIT_SENTENCE = ("Start this in your runtime's background, so that only its end 
                  "when the builder ends. At a check-in, run the check-in command its end line names, judge the builder's health "
                  "from that one reading, renew, hold or end its lease, and start the wait again, every time. At "
                  "the builder's end, whichever comes first, its closing message (where its handoff named you "
-                 "with --notify) or the wait's end, read the decision once. If the closing message comes first "
-                 "and the decision still reads with-builder, keep the wait active and act on its end as usual. "
+                 "with --notify) or the wait's end, read the decision once. A closing message can arrive before "
+                 "the launch exits. If it comes first and the decision still reads with-builder, keep the wait "
+                 "active and act on its end as usual. "
                  "Once the decision shows the builder ended, take the stage it names and ignore a duplicate wake. "
                  "Where the wait exits at once (1: its records can't "
                  "be read; 2: several builders run, so name one with --instalment) or your runtime stops it, "
@@ -347,7 +348,7 @@ class Launch:
 def reading(launch: Launch, now: datetime) -> dict[str, object]:
     """The facts the wait's status line and the "with builder" decision both show, from one read of the records.
 
-    Running time counts from the builder's own start to the run's completion or now; quiet is since the log's latest
+    Running time shares the start used for the limit and check-in schedule. Quiet counts from the log's latest
     assistant or user record, when the builder last began or finished a step or wrote a reply (for a Codex
     builder, also when its reviewer judged a step), never the log's last write, which heartbeats keep fresh.
     """
@@ -355,6 +356,7 @@ def reading(launch: Launch, now: datetime) -> dict[str, object]:
     started = launch.builder_started
     log = launch.log
     last = log.steps[-1] if log and log.steps else None
+    # Without logged activity, quiet includes the time the holder spent waiting through setup.
     since = (log.activity if log and log.activity else None) or launch.started
     running_step = None
     if last is not None and _unfinished(log, last) and last.at is not None and not launch.completed:
@@ -558,7 +560,7 @@ class Waiter:
     def _ended(self, text: str, then: str = "decision", *, builder_ended: bool = False) -> int:
         self._steps()
         log = self.launch.log
-        # The wait can end while the builder runs on, so only a builder's end can cut its step off.
+        # The wait can end while the builder runs on, and a failed final log read may hide a step's result.
         step_cut_off = bool(builder_ended and "builder log" not in self.failing
                             and log and log.steps and _unfinished(log, log.steps[-1]))
         status = status_line(self.work, reading(self.launch, self.clock()), step_cut_off=step_cut_off)

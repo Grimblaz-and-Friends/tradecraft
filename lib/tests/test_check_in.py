@@ -1,7 +1,7 @@
 """The check-in's reading of a launched builder, over a Codex launch log and a Claude one, from records alone.
 
 Each launch is written by the launcher's own writers with this test's process as its launcher, so no test here
-starts a program (lib/DESIGN.md#a-codex-builder).
+starts a program. Design: lib/DESIGN.md#the-builder-route and lib/DESIGN.md#a-codex-builder.
 """
 from __future__ import annotations
 
@@ -69,6 +69,7 @@ def test_a_claude_builders_check_in_reads_as_it_did_with_no_reviewer_line():
 
 @pytest.mark.parametrize("leased", [False, True])
 def test_wait_decision_and_check_in_count_from_the_builder_start_after_preflight(tmp_path, leased):
+    # The decision reads the real current time while the wait advances this clock from the same instant.
     now = datetime.now(timezone.utc)
     clock = Clock(now)
     preflight = timedelta(minutes=2)
@@ -84,6 +85,7 @@ def test_wait_decision_and_check_in_count_from_the_builder_start_after_preflight
     assert "running 49m wall" in reading(read_launch(builder), now)
 
     if not leased:
+        # Clock.at schedules from T0, and this launch uses the decision's clock.
         clock.events.append((now + timedelta(minutes=2), lambda: builder.complete("success")))
     code, out = watch(clock)
     assert code == 0
