@@ -1,0 +1,7 @@
+{
+  "name": "builder-view",
+  "version": "0.1.0",
+  "description": "Shows the running builder's conversation beside its holder's chat.",
+  "author": { "name": "Grimblaz-and-Friends" },
+  "types": "./types/index.d.ts"
+}
