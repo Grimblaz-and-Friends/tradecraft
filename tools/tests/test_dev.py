@@ -254,13 +254,15 @@ def test_full_suite_uses_ci_parallel_flags(tmp_path, monkeypatch, action):
 
     monkeypatch.setattr(dev.subprocess, "run", launch)
     assert dev.run_checks(root, python, action, []) == 0
-    assert calls[-1] == [str(python), "-m", "pytest", "-p", "tools.starts.checker", "tools/tests",
+    assert calls[-2] == [str(python), "-m", "pytest", "-p", "tools.starts.checker", "tools/tests",
                          "skills", "lib/tests", "-q", "-n", "auto", "--dist", "loadfile"]
+    assert calls[-1] == [str(python), "-m", "pytest", "-p", "tools.starts.checker",
+                         "tools/holder_pane/builder_view_tests", "-q"]
     if action == "check":
         assert calls[0] == [str(python), str(root / "tools/lint.py")]
-        assert len(calls) == 2
+        assert len(calls) == 3
     else:
-        assert len(calls) == 1
+        assert len(calls) == 2
 
 
 def test_check_refuses_extra_arguments_before_environment_selection(monkeypatch):
