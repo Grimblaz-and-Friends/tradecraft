@@ -1,0 +1,12 @@
+# D-1073 — The builder view follows the launch
+
+**Purpose** Record the decisions behind the lab's builder view. **Audience** Sessions maintaining the pane, installer or record contracts. **Success** A reader can recover why the pane follows a launch and how the two sides verify the contract.
+
+The second instalment of the affirmed brief shows the builder beside its holder's chat. The prototype rendered a real launch with Claude Code's Markdown and code elements. After seeing it, the owner affirmed seven departures from the main conversation. They cover the prompt, status strip, nested checks, folded thinking, paging, the short update delay, and the absent conversation actions. The full strip, check nesting and Show everything were left for the owner's first post-merge look. [Affirmed brief](https://github.com/Grimblaz-and-Friends/tradecraft/issues/1042#issuecomment-7331655843), [prototype](https://github.com/Grimblaz-and-Friends/tradecraft/issues/1042#issuecomment-7300202667), [settled plan](https://github.com/Grimblaz-and-Friends/tradecraft/issues/1042#issuecomment-7331944611), [PR #1073](https://github.com/Grimblaz-and-Friends/tradecraft/pull/1073).
+
+- The lab considered putting both panes in one plugin. Claude Code's single hooks module and the existing status pane's separate maintenance made a second local plugin the better fit. The installer keeps the first checkout snapshot across upgrades and preserves an opt-in other enabled local plugins can use.
+- The holder pane already follows the holder's shell calls. For the builder view, the launch request provides its holder's exact session ID across restarts. A check request can identify the launching builder, and the recorded stage and step timing place the check. A private cache keeps pane writes outside the launch comparison.
+- A full transcript and a fixed entry count were considered for the window. The engine's character limit makes a fixed count unsuitable for long replies and results. A character budget covers the drawing, and separate cursors keep long check or helper transcripts reachable.
+- Running the Python core from the drawing harness would require a process start. Launcher-written Python fixtures hold the reducer to the records, and shared fixtures hold both sides to the same requests and answers. A separate CI invocation preserves the start checker's ceiling run.
+
+The maintained design is in the [builder view manual](../../../tools/holder_pane/README.md#builder-view).

@@ -260,7 +260,9 @@ def test_c2_1_install_and_uninstall_stay_local(checkout, home):
     assert [argv[1:] for argv in tools.claude] == [
         ["plugin", "marketplace", "add", "M", "--scope", "local"],
         ["plugin", "install", "holder-pane@tradecraft-holder-pane", "--scope", "local"],
+        ["plugin", "install", "builder-view@tradecraft-holder-pane", "--scope", "local"],
         ["plugin", "uninstall", "holder-pane@tradecraft-holder-pane", "--scope", "local"],
+        ["plugin", "uninstall", "builder-view@tradecraft-holder-pane", "--scope", "local"],
         ["plugin", "marketplace", "remove", "tradecraft-holder-pane", "--scope", "local"],
     ]
     assert all(argv[-2:] == ["--scope", "local"] for argv in tools.claude)
@@ -301,13 +303,13 @@ def test_c2_7_worktree_install_copies_keys_under_the_same_refusal(checkout, tmp_
     main_local.write_text(json.dumps({
         "extraKnownMarketplaces": {"tradecraft-holder-pane": {"source": {"source": "directory",
                                                                   "path": "M"}}},
-        "enabledPlugins": {"holder-pane@tradecraft-holder-pane": True, "other@x": True},
+        "enabledPlugins": {**dict.fromkeys(installer.PLUGIN_REFS, True), "other@x": True},
         "env": {"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS": "1"}}), encoding="utf-8")
     worktree = tmp_path / "wt"
     (worktree / ".claude").mkdir(parents=True)
     installer.install_worktree(worktree, checkout, FakeTools())
     copied = json.loads((worktree / ".claude" / "settings.local.json").read_text())
-    assert copied["enabledPlugins"] == {"holder-pane@tradecraft-holder-pane": True}
+    assert copied["enabledPlugins"] == dict.fromkeys(installer.PLUGIN_REFS, True)
     assert "tradecraft-holder-pane" in copied["extraKnownMarketplaces"]
     assert copied["env"]["CLAUDE_CODE_ENABLE_FUNCTION_HOOKS"] == "1"
     with pytest.raises(installer.Refused):
@@ -2139,9 +2141,9 @@ class FakeClaude(FakeTools):
             settings.setdefault("extraKnownMarketplaces", {})[installer.MARKETPLACE] = {
                 "source": {"source": "directory", "path": "M"}}
         elif action[:2] == ["plugin", "install"]:
-            settings.setdefault("enabledPlugins", {})[installer.PLUGIN_REF] = True
+            settings.setdefault("enabledPlugins", {})[action[2]] = True
         elif action[:2] == ["plugin", "uninstall"]:
-            settings.get("enabledPlugins", {}).pop(installer.PLUGIN_REF, None)
+            settings.get("enabledPlugins", {}).pop(action[2], None)
         elif action[:3] == ["plugin", "marketplace", "remove"]:
             settings.get("extraKnownMarketplaces", {}).pop(installer.MARKETPLACE, None)
         path.parent.mkdir(parents=True, exist_ok=True)
