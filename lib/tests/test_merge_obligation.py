@@ -792,6 +792,26 @@ def test_resolution_refuses_another_holders_or_another_branchs_registration(monk
         work._validate_implementation_row({**row, "holder_root": str(holder)}, holder)
 
 
+def test_a_legacy_registration_resolves_without_migration(monkeypatch, tmp_path):
+    holder = tmp_path / "holder"
+    implementation = tmp_path / "implementation"
+    holder.mkdir()
+    implementation.mkdir()
+    registry = tmp_path / "registry.json"
+    row = {"repository": REPO, "issue": 12, "root": str(implementation), "active": True}
+    original = json.dumps({"schema_version": 1, "worktrees": [row]}).encode("utf-8")
+    registry.write_bytes(original)
+    monkeypatch.setattr(work, "registry_path", lambda: registry)
+    monkeypatch.setattr(work, "_git_top_level", lambda root, _purpose: root)
+    monkeypatch.setattr(work, "_attached_branch", lambda _root: BRANCH)
+    monkeypatch.setattr(work, "_git_common_directory", lambda _root: holder / ".git")
+
+    resolved = work.resolve_implementation_root(holder, REPO, 12, None, migrate=False)
+
+    assert resolved == (implementation.resolve(), BRANCH, True)
+    assert registry.read_bytes() == original
+
+
 # --- The obligation in the stage's prompt, with the composition handed in as a value -----------------
 
 class Answers:
