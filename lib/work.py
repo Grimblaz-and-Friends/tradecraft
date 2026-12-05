@@ -7,7 +7,7 @@ import base64
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import fnmatch
 import hashlib
 import json
@@ -13913,6 +13913,35 @@ def _stretch_launcher() -> list[str]:
     return [sys.executable, "-B", str(Path(__file__).resolve().parent / "dispatch_implementer.py")]
 
 
+def _stretch_window(path: Path) -> dict:
+    prefix = "implementer: window "
+    try:
+        line = next((line[len(prefix):] for line in path.read_bytes().decode("utf-8", "replace").splitlines()
+                     if line.startswith(prefix)), "")
+        value = json.loads(line)
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _launch_unconfirmed_detail(out: Path) -> str:
+    # The detached launcher has its own cap, so the entrance's expired clock cannot date its end.
+    started = lease.moment(_stretch_window(out).get("called_at"))
+    # A detached stretch takes the default cap and may only just have started when its window is unreadable.
+    cap = timedelta(seconds=lifecycle.PREFLIGHT_CAP_SECONDS)
+    if started is None:
+        retry_at = (datetime.now(timezone.utc) + cap).isoformat(timespec="seconds")
+        timing = (f"the launcher's start time is still unreadable; if it is still starting, use {retry_at} "
+                  "for the next prompt and read its files again then")
+    else:
+        timing = f"the launcher's own cap ends at {(started + cap).isoformat()}"
+    return ("the launcher wrote no request record and pointer within the entrance's cap; "
+            f"{timing}. In this turn, read the bundle's launcher.out, launcher.err and launcher.exit, "
+            "then read the decision once to confirm the launch. This read is for launch confirmation only. "
+            "The wait's schedule governs check-ins once the builder starts. "
+            "Follow the stretch reference's launch-unconfirmed instructions.")
+
+
 def _live_builders(state: WorkState) -> list[dict]:
     """The live stretch launches and hand-started records of this work."""
     work = f"{state.repo}#{state.issue_number}"
@@ -14454,22 +14483,14 @@ def _launch_stretch(state, args, store, implementation_root, branch, block, text
         if deadline is not None and deadline.cap_left() <= 0:
             # The launcher may still be starting; its tree is not this call's to remove.
             _emit_report({"stage": args.stage, "status": "launch-unconfirmed", "bundle": str(bundle),
-                          "detail": "the launcher wrote no request record and pointer within the cap"}, state)
+                          "detail": _launch_unconfirmed_detail(out)}, state)
             return 1
         time.sleep(LAUNCH_CONFIRM_POLL_SECONDS)
-    window = next((line for line in (out.read_bytes().decode("utf-8", "replace").splitlines()
-                                     if out.is_file() else []) if line.startswith("implementer: window")), None)
+    window = _stretch_window(out)
     if window:
-        try:
-            line = json.loads(window.split("implementer: window ", 1)[1])
-        except (IndexError, ValueError):
-            line = None
-        if isinstance(line, dict):
-            # The launcher's latest return assumes nobody renews the lease, so the line says that beside it.
-            line["lease"] = {**block["lease"], "note": "the latest return holds only where nobody renews the lease; "
-                             "a builder renewed at each check-in runs on to ready"}
-            window = "implementer: window " + json.dumps(line, ensure_ascii=True)
-        print(window, flush=True)
+        window["lease"] = {**block["lease"], "note": "the latest return holds only where nobody renews the lease; "
+                           "a builder renewed at each check-in runs on to ready"}
+        print("implementer: window " + json.dumps(window, ensure_ascii=True), flush=True)
     _note_cap_outcome("handed-off", bundle=str(request_path))
     added = after(dispatch_id) if after is not None else {}
     # A resume, a send-back and a catch-up resume are the same builder running again, after the handoff the
@@ -15128,9 +15149,7 @@ def _progress_since(state: WorkState, launch: builder_wait.Launch, reports: list
     posted, each counted from the launch's builder start, so the holder can tell a progressing builder from one
     that ended with neither. Design: lib/DESIGN.md#the-builder-route
     """
-    # The launcher's own lease start, a wall time it writes once, where it recorded one; the record's estimate else.
-    held = launch.run.get("lease") if isinstance(launch.run.get("lease"), dict) else {}
-    started = builder_wait._moment(held.get("started_at")) or launch.builder_started or launch.started
+    started = launch.builder_started
     if started is None:
         return None
     posted = {str(comment.get("id")): comment.get("created_at") for comment in state.issue_comments}
