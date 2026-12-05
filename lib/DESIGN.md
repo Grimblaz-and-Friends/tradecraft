@@ -545,7 +545,7 @@ Wherever a model has no price, whether the run ends known, as a floor or unknown
 
 ## The merge obligation
 
-**What it does now.** Before a build or review-disposition turn, `_compose_merge_obligation` asks Git and GitHub what merging the pull request's base into the implementation branch would leave to the builder, and composes the `MergeObligation` the turn's prompt opens with; the catch-up (`_execute_catch_up`) asks the same of a real merge. Each answer is handed to a decision that takes plain values and asks nothing of Git, GitHub or the file system:
+**What it does now.** When the entrance composes a build or review-disposition prompt for an implementing pull request, `_compose_merge_obligation` asks Git and GitHub what merging the base into the implementation branch would leave to the builder. It adds a `MergeObligation` to the prompt when the dry merge leaves work to do. A caller-supplied dispatch passes through without a probe. `_execute_catch_up` asks the same questions of a prepared merge and uses `_catch_up_merge_outcome` to decide whether remaining conflicts need the builder. The readers hand their answers to decisions that take plain values:
 
 - **Whether this pull request can take an obligation.** `_obligation_prospective` (only a fresh build composes for a root not yet created), `_obligation_lineage` (a resume bundle names this root, branch and pull request), `_obligation_number` and `_obligation_base` (open, unmerged, on the registered repository and branch).
 - **Whether the pinned base is sound.** `_base_ref_endpoint` encodes the branch as one path segment, `_pinned_revision` takes GitHub's tip only as a whole commit id, and `_fetched_base` holds what was fetched to that tip.
@@ -554,16 +554,19 @@ Wherever a model has no price, whether the run ends known, as a floor or unknown
 - **What the version owes after the merge.** `_declared_base` and `_listed_blob` read the base's declared file, `_merged_change_records` and `_owing_records` give the merged result's file list with each path left to the builder counted as changed, `_version_owing` and `_field_only` give the one owing count, `_carried_field` the field the change carried, and `_version_decision` the value and its reason.
 - **The obligation.** `_obligation_conflicts` leaves the version file off the builder's list when its field alone conflicted, `_obligation_adjustment` carries the decided value, and `MergeObligation.prompt` writes the text.
 
-`_compose_merge_obligation`, `_merge_version_decision`, `_pin_merge_base`, `_version_conflict_content`, `_catch_up_version_conflict` and `_execute_catch_up` keep their names and arguments. Each asks, hands the answer to its decision, and asks again only where the decision needs more. `_version_owing` learns whether the count turns on the declared file changing only in its field by running the owing count once with no answer, so the merged file is read only when the count needs it. A run asks the same questions in the same order as before, but for two reads that repeated one already made: composition hands its read of the base's declared file to the version decision, and the version decision reads the merged declared file once where it read it twice.
+`_compose_merge_obligation`, `_merge_version_decision`, `_pin_merge_base`, `_version_conflict_content`, `_catch_up_version_conflict` and `_execute_catch_up` join the readers to the decisions. Composition passes the declared base file and its field value to the version decision. `_version_owing` first tries the count without knowing whether the declared file changed beyond its field. The version decision uses the merged file for that check when the count requires it. It also reads the carried field from the merged file when the field did not conflict. One read can answer both questions. An unreadable result cannot establish a field-only edit, and the carried-field lookup reports the read error when it needs that result.
 
 **Why.**
 
-- A decision that takes values can be proved by handing it values. What only Git can answer, such as what its dry merge prints or how it names a conflicted path, is proved where Git answers it.
-- The questions keep their order because a refusal names the first input that could not be read, and a holder reads that name to know what to repair.
-- The two dropped reads read a file at a fixed commit, so the second could not answer differently.
-- The owing count is asked whether it needs the field check rather than having that condition copied, so the count and this code cannot drift apart.
+- The questions have a fixed order because a refusal names the first input that could not be read. The holder uses that name to know what to repair.
+- Reusing bytes from the same pinned base or merged tree preserves a single view of that revision.
+- Asking the owing count whether it needs the field check keeps that condition in one place.
+- Setting the declared field to the same placeholder in each stage lets the three-way merge expose conflicts elsewhere in the document. `git merge-file` reports conflicts as a count from 1 through 127. A count with no output gives the reader no conflict document to classify. A clean merge uses the base field when it exists and the carried field otherwise.
+- A prepared catch-up can report initial conflicts even when resolving the declared field leaves its index clean. The remaining conflicts determine whether the builder needs to take over.
 
-**Decisions in force:** D-1068, the merge obligation's decisions take values and the code that asks hands them on.
+**Tests.** `test_merge_obligation.py` proves decisions from values and replays recorded answers in request order so an unexpected question fails the test. Its named whole runs cover the connections that need real Git or the persist script. Each copies one repository template because the runs change their repositories and need independent state.
+
+**Decisions in force.** D-883 pins the merge base and shares version-field conflict handling between composition and catch-up. D-922 makes the reported owing count determine the version. D-1068 makes the decisions take plain values and separates them from their readers.
 
 ## A run's window and the entrance's cap
 

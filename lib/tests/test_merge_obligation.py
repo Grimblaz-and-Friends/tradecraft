@@ -4,6 +4,7 @@ Each decision is handed what Git and GitHub said as plain values. The sequence t
 answers recorded from real Git (merge_obligation_git.json), in the order it asks. The whole runs left at the
 end each prove a connection only real Git and the real persist script can show.
 """
+# Design: lib/DESIGN.md#the-merge-obligation
 import base64
 from copy import deepcopy
 import hashlib
@@ -106,6 +107,7 @@ class Recorded:
     def git(self, arguments, cwd):
         assert Path(cwd) == self.root
         question = list(arguments)
+        # Temporary paths vary by run, while their role and the input bytes must match the recording.
         if question[0] == "merge-file":
             question = question[:2] + ["<ours>", "<base>", "<theirs>"]
         entry = self._next("git", question)
@@ -154,8 +156,7 @@ def compose_recorded(monkeypatch, tmp_path, scenario, rules=None, *, alter=None,
     return obligation, answers
 
 
-# The obligation each recorded scenario must give: the paths left to the builder, the value
-# prescribed (None for no adjustment), and the reason, where the old test named it.
+# Expected paths, version value and optional reason. Separate tests assert the full prompt text.
 OBLIGATIONS = {
     "mixed": (["src/own"], "1.5.0", None),
     "no-declaration": (["src/own"], None, None),
@@ -1008,6 +1009,7 @@ def test_the_first_composition_never_migrates_a_legacy_registration(staged, monk
     assert calls == [False]
 
 
+# Keep the real composition available when the stage fixture replaces its entry point.
 COMPOSE = work._compose_merge_obligation
 
 
@@ -1207,6 +1209,7 @@ def graph(tmp_path, monkeypatch, request):
     return setting
 
 
+# Read loose refs directly to save a Git process per tip where the fixture can.
 class RefFiles(CatchTransport):
     """test_catch_up's stand-in for GitHub, reading the two tips it reports from Git's ref files where they are loose."""
 
