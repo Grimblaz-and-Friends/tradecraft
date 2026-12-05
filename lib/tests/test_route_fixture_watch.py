@@ -83,6 +83,9 @@ def test_a_watched_builder_is_read_as_its_records_say_and_the_wait_ends_with_it(
     waited = lines(out, "wait| ")
     assert waited[0].split(" ", 1)[1].startswith("builder for o/r#5: running ")
     assert waited[-1].split(" ", 1)[1].startswith(ENDS[name])
+    # The stand-in returns its last step before crashing. Only the limit takes it while that step is open.
+    assert ("(cut off)" in waited[-1]) == (name == "watch-limit")
+    assert ("run outcome alone says nothing about readiness" in waited[-1]) == (name != "watch-crash")
     # The decision taken while the stand-in ran agrees with the stand-in's own records at that moment.
     report = decision(out)
     detail = json.loads(report["detail"])
@@ -93,7 +96,9 @@ def test_a_watched_builder_is_read_as_its_records_say_and_the_wait_ends_with_it(
             break
         block.append(line)
     records = json.loads("\n".join(block))
-    assert detail["started_at"] == records["run"]["launched_at"]
+    # The stand-in counts from launch and samples elapsed just before writing the checkpoint the decision reads.
+    assert abs(datetime.fromisoformat(detail["started_at"]) -
+               datetime.fromisoformat(records["run"]["launched_at"])) < timedelta(seconds=2)
     assert detail["limit_seconds"] == records["request_limit_seconds"] == work.DEFAULT_STRETCH_TIMEOUT_SECONDS
     assert abs(detail["running_seconds"] - records["run"]["elapsed_checkpoint_seconds"]) < 60
     started = out.split("the wait, by the command a handed-off report prints, run by this interpreter: ", 1)[1]
@@ -147,4 +152,5 @@ def test_with_no_builder_running_the_wait_says_how_the_last_one_ended(runs):
     assert said.split(" ", 1)[1].startswith("no launched builder of o/r#5 is running; its latest builder launch")
     # It names the next step as a wait's end at the builder's end does: one read of the decision.
     ended, _, next_step = said.partition("; read the decision once: ")
-    assert ended.endswith("completed, success") and " wait " not in next_step and "lib/work.py" in next_step
+    assert ended.endswith("completed, success (the run outcome alone says nothing about readiness)")
+    assert " wait " not in next_step and "lib/work.py" in next_step
