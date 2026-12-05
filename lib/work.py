@@ -9726,7 +9726,18 @@ def _policy_blob(root: Path, revision: str, relative: str) -> bytes | None:
     ], root)
     if listed.returncode:
         raise WorkError(f"cannot inspect committed policy {relative}: {_git_failure(listed)}")
-    records_found = [record for record in listed.stdout.split(b"\0") if record]
+    identity = _listed_blob(listed.stdout, relative)
+    if identity is None:
+        return None
+    blob = _git(["cat-file", "blob", identity], root)
+    if blob.returncode:
+        raise WorkError(f"cannot read committed policy {relative}: {_git_failure(blob)}")
+    return blob.stdout
+
+
+def _listed_blob(listing: bytes, relative: str) -> str | None:
+    """The blob id `git ls-tree -z` names for one path, or None when the path is absent."""
+    records_found = [record for record in listing.split(b"\0") if record]
     if not records_found:
         return None
     if len(records_found) != 1:
@@ -9738,10 +9749,7 @@ def _policy_blob(root: Path, revision: str, relative: str) -> bytes | None:
     decoded_path = found_path.decode("utf-8", errors="surrogateescape")
     if decoded_path != relative:
         raise WorkError(f"committed policy lookup returned another path: {relative}")
-    blob = _git(["cat-file", "blob", fields[2].decode("ascii")], root)
-    if blob.returncode:
-        raise WorkError(f"cannot read committed policy {relative}: {_git_failure(blob)}")
-    return blob.stdout
+    return fields[2].decode("ascii")
 
 
 def _capture_policy_snapshot(root: Path, repo: str, use_rules_path: Path, *,
@@ -9987,31 +9995,25 @@ def _conflict_stages(content: bytes) -> dict[str, dict[int, tuple[str, str]]]:
     return paths
 
 
-def _version_conflict_content(root: Path, spec: dict,
-                              stages: dict[int, tuple[str, str]],
-                              base_version: str | None) -> tuple[bytes, str]:
-    """Resolve a field-only conflict, returning its bytes and the field as the PR side carried it."""
+def _version_conflict_shape(stages: dict[int, tuple[str, str]]) -> None:
+    """Refuse a version conflict the field cannot resolve: a replacement or a mode change."""
     modes = {mode for mode, _oid in stages.values()}
     if set(stages) != {1, 2, 3} or len(modes) != 1 or not modes <= {"100644", "100755"}:
         raise _VersionConflict("version conflict includes a replacement or mode change")
-    contents = []
-    for stage in (1, 2, 3):
-        result = _git(["cat-file", "blob", stages[stage][1]], root)
-        if result.returncode:
-            raise WorkError(f"cannot read version conflict blob: {_git_failure(result)}")
-        try:
-            if stage == 2:
-                ours = version_policy.document(result.stdout, spec)[spec["field"]]
-                if base_version is None:
-                    base_version = ours
-            contents.append(version_policy.replace_field(result.stdout, spec, "0.0.0"))
-        except ValueError as exc:
-            raise _VersionConflict(f"version conflict has unsupported JSON: {exc}") from exc
-    with tempfile.TemporaryDirectory(prefix="tradecraft-version-") as directory:
-        paths = [Path(directory) / name for name in ("base", "ours", "theirs")]
-        for target, content in zip(paths, contents):
-            target.write_bytes(content)
-        merged = _git(["merge-file", "--stdout", str(paths[1]), str(paths[0]), str(paths[2])], root)
+
+
+def _version_stage_document(spec: dict, stage: int, content: bytes) -> tuple[bytes, str | None]:
+    """One stage of a version conflict with its field set to a placeholder, and the field stage 2 carried."""
+    try:
+        ours = version_policy.document(content, spec)[spec["field"]] if stage == 2 else None
+        return version_policy.replace_field(content, spec, "0.0.0"), ours
+    except ValueError as exc:
+        raise _VersionConflict(f"version conflict has unsupported JSON: {exc}") from exc
+
+
+def _version_merge_result(merged: subprocess.CompletedProcess[bytes], spec: dict,
+                          base_version: str | None, ours: str) -> bytes:
+    """Read `git merge-file`'s answer: the resolved bytes with the base's value, or why not."""
     if 0 < merged.returncode <= 127:
         if not merged.stdout:
             raise WorkError(f"cannot classify version conflict: {_git_failure(merged)}")
@@ -10019,9 +10021,32 @@ def _version_conflict_content(root: Path, spec: dict,
     if merged.returncode:
         raise WorkError(f"cannot classify version conflict: {_git_failure(merged)}")
     try:
-        return version_policy.replace_field(merged.stdout, spec, str(base_version)), ours
+        return version_policy.replace_field(
+            merged.stdout, spec, str(base_version if base_version is not None else ours))
     except ValueError as exc:
         raise _VersionConflict(f"invalid resolved version content: {exc}") from exc
+
+
+def _version_conflict_content(root: Path, spec: dict,
+                              stages: dict[int, tuple[str, str]],
+                              base_version: str | None) -> tuple[bytes, str]:
+    """Resolve a field-only conflict, returning its bytes and the field as the PR side carried it."""
+    _version_conflict_shape(stages)
+    contents = []
+    for stage in (1, 2, 3):
+        result = _git(["cat-file", "blob", stages[stage][1]], root)
+        if result.returncode:
+            raise WorkError(f"cannot read version conflict blob: {_git_failure(result)}")
+        content, carried = _version_stage_document(spec, stage, result.stdout)
+        contents.append(content)
+        if stage == 2:
+            ours = carried
+    with tempfile.TemporaryDirectory(prefix="tradecraft-version-") as directory:
+        paths = [Path(directory) / name for name in ("base", "ours", "theirs")]
+        for target, content in zip(paths, contents):
+            target.write_bytes(content)
+        merged = _git(["merge-file", "--stdout", str(paths[1]), str(paths[0]), str(paths[2])], root)
+    return _version_merge_result(merged, spec, base_version, ours), ours
 
 
 def _catch_up_version_conflict(root: Path, spec: dict, base_version: str | None) -> str:
@@ -10039,25 +10064,40 @@ def _catch_up_version_conflict(root: Path, spec: dict, base_version: str | None)
     return ours
 
 
-def _pin_merge_base(transport: GitHubREST, base: dict, root: Path,
-                     purpose: str) -> tuple[str, str]:
+def _base_ref_endpoint(base: dict) -> str:
+    """The REST endpoint of the base branch's tip; the ref is one encoded path segment."""
     encoded = urllib.parse.quote(str(base["ref"]), safe="")
-    endpoint = f"repos/{base['repository']}/git/ref/heads/{encoded}"
-    record = _dict(transport.get(endpoint), endpoint)
-    pinned = _dict(record.get("object"), endpoint).get("sha")
+    return f"repos/{base['repository']}/git/ref/heads/{encoded}"
+
+
+def _pinned_revision(record: object, endpoint: str, purpose: str) -> str:
+    """The tip GitHub gave for the base, which must be a whole commit id."""
+    pinned = _dict(_dict(record, endpoint).get("object"), endpoint).get("sha")
     if not isinstance(pinned, str) or HEAD_SHA.fullmatch(pinned) is None:
         raise WorkError(f"{purpose} base has no full revision")
+    return pinned
+
+
+def _fetched_base(fetched: str, pinned: str, purpose: str) -> None:
+    """What was fetched must be the tip GitHub gave, or the base moved in between."""
+    if fetched != pinned:
+        raise WorkError(f"{purpose} base moved during fetch; reread and retry")
+
+
+def _pin_merge_base(transport: GitHubREST, base: dict, root: Path,
+                     purpose: str) -> tuple[str, str]:
+    endpoint = _base_ref_endpoint(base)
+    pinned = _pinned_revision(transport.get(endpoint), endpoint, purpose)
     remote = _selected_remote(root, f"select {purpose} remote")
     fetched = _git(["fetch", "--no-tags", remote, f"refs/heads/{base['ref']}"], root)
     if fetched.returncode:
         raise WorkError(f"cannot fetch {purpose} base: {_git_failure(fetched)}")
-    if _git_text(["rev-parse", "FETCH_HEAD"], root, "verify fetched base") != pinned:
-        raise WorkError(f"{purpose} base moved during fetch; reread and retry")
+    _fetched_base(_git_text(["rev-parse", "FETCH_HEAD"], root, "verify fetched base"), pinned, purpose)
     return pinned, endpoint
 
 
-def _declared_base_value(root: Path, pinned: str, spec: dict) -> tuple[bytes | None, str | None]:
-    content = _policy_blob(root, pinned, spec["path"])
+def _declared_base(content: bytes | None, spec: dict) -> tuple[bytes | None, str | None]:
+    """The declared version file at the base and its field; both None when the base has no such file."""
     if content is None:
         return None, None
     try:
@@ -10066,19 +10106,20 @@ def _declared_base_value(root: Path, pinned: str, spec: dict) -> tuple[bytes | N
         raise WorkError(f"declared base version is unreadable: {exc}") from exc
 
 
+def _declared_base_value(root: Path, pinned: str, spec: dict) -> tuple[bytes | None, str | None]:
+    return _declared_base(_policy_blob(root, pinned, spec["path"]), spec)
+
+
 LOCAL_VERSION_STATUSES = {"M": "modified", "A": "added", "D": "removed", "T": "changed"}
 
 
-def _local_version_records(root: Path, pinned: str, merged: str) -> list[dict]:
-    """List the merged result against the pinned base: the PR file list once pushed.
+def _merged_change_records(listing: bytes) -> list[dict]:
+    """Read `git diff --raw -z` of the merged result against the pinned base: the PR file list once pushed.
 
     Modes are read (--raw) because GitHub reports a mode change as `changed`, which is
     never an ordinary modification; `--name-status` alone would call it `M`.
     """
-    result = _git(["diff", "--no-renames", "--raw", "-z", pinned, merged], root)
-    if result.returncode:
-        raise WorkError(f"cannot read merged-result changes: {_git_failure(result)}")
-    fields = result.stdout.split(b"\0")
+    fields = listing.split(b"\0")
     if fields[-1] != b"" or len(fields) % 2 != 1:
         raise WorkError("invalid merged-result change records")
     records = []
@@ -10100,64 +10141,89 @@ def _local_version_records(root: Path, pinned: str, merged: str) -> list[dict]:
     return records
 
 
+def _local_version_records(root: Path, pinned: str, merged: str) -> list[dict]:
+    result = _git(["diff", "--no-renames", "--raw", "-z", pinned, merged], root)
+    if result.returncode:
+        raise WorkError(f"cannot read merged-result changes: {_git_failure(result)}")
+    return _merged_change_records(result.stdout)
+
+
+def _side_field(spec: dict, content: bytes | None) -> str | None:
+    """The field a conflict side carried, or None when that side's file cannot be read as the declaration."""
+    if content is None:
+        return None
+    try:
+        return version_policy.document(content, spec)[spec["field"]]
+    except (UnicodeError, ValueError):
+        return None
+
+
 def _conflict_side_field(root: Path, spec: dict, stages: dict[int, tuple[str, str]]) -> str | None:
     """Read the field the pull request side (stage 2) carried into a conflict, if it can be read."""
     ours = stages.get(2)
     if ours is None:
         return None
     result = _git(["cat-file", "blob", ours[1]], root)
-    if result.returncode:
-        return None
-    try:
-        return version_policy.document(result.stdout, spec)[spec["field"]]
-    except (UnicodeError, ValueError):
-        return None
+    return _side_field(spec, None if result.returncode else result.stdout)
 
 
-def _merge_version_decision(root: Path, start: str, pinned: str, spec: dict | None,
-                            rules: dict, *, merged: str, declared_override: bytes | None = None,
-                            field_conflicted: bool = False, pr_value: str | None = None,
-                            conflicted: tuple[str, ...] = ()) -> dict | None:
-    """Decide the declared field for a merge from the one owing count the next report applies.
+def _owing_records(records: list[dict], conflicted: tuple[str, ...]) -> list[dict]:
+    """The merged result's records, with each path still left to the builder counted as changed.
 
-    conflicted names the paths still left to the builder: the pull request side changed each
-    of them, whatever content the dry run left there, so each counts as a changed record.
+    Merge-ort can leave the base's content at a conflicted path (a modify/delete), so the
+    tree diff alone would miss the pull request's change there.
     """
-    if spec is None:
-        return None
-    path, field = spec["path"], spec["field"]
-    base_content, base_value = _declared_base_value(root, pinned, spec)
-
-    def field_only() -> bool:
-        # A placeholder written into the field cannot affect this: only_version drops that member.
-        try:
-            after = declared_override if declared_override is not None else _policy_blob(root, merged, path)
-            return (base_content is not None and after is not None
-                    and version_policy.only_version(base_content, after, spec))
-        except (OSError, UnicodeError, ValueError, WorkError):
-            return False
-
-    records = _local_version_records(root, pinned, merged)
     named = {record["filename"] for record in records}
-    # Merge-ort can leave the base's content at a conflicted path (a modify/delete), so the
-    # tree diff alone would miss the pull request's change there.
-    records.extend({"status": "changed", "filename": name, "previous_filename": None}
-                   for name in sorted(set(conflicted) - named))
+    return records + [{"status": "changed", "filename": name, "previous_filename": None}
+                      for name in sorted(set(conflicted) - named)]
+
+
+def _version_owing(records: list[dict], spec: dict, rules: dict,
+                   field_only: bool | None) -> tuple[list[str], bool] | None:
+    """The owing count the next report applies, or None when it turns on whether the declared
+    file changed only in its field and field_only has not been given."""
+    asked = []
+
+    def answer() -> bool:
+        asked.append(True)
+        return bool(field_only)
+
     paths, declared_field_only = version_policy.owing(
-        records, spec, lambda name: use_required([name], rules), field_only)
-    if not field_conflicted:
-        # The field as the pull request side carried it into this merge.
-        content = declared_override if declared_override is not None else _policy_blob(root, merged, path)
-        try:
-            pr_value = version_policy.document(content, spec)[field] if content is not None else None
-        except (UnicodeError, ValueError):
-            pr_value = None
+        records, spec, lambda name: use_required([name], rules), answer)
+    return None if asked and field_only is None else (paths, declared_field_only)
+
+
+def _field_only(base_content: bytes | None, after: bytes | Exception | None, spec: dict) -> bool:
+    """Whether the merged declared file differs from the base's only in its field.
+
+    after is the merged file's bytes, None when absent, or the error reading it.
+    A placeholder written into the field cannot affect this: only_version drops that member.
+    """
+    if base_content is None or after is None or isinstance(after, Exception):
+        return False
+    try:
+        return version_policy.only_version(base_content, after, spec)
+    except (UnicodeError, ValueError):
+        return False
+
+
+def _carried_field(spec: dict, after: bytes | Exception | None) -> str | None:
+    """The field as the pull request side carried it into a merge without a field conflict."""
+    if isinstance(after, Exception):
+        raise after
+    return _side_field(spec, after)
+
+
+def _version_decision(spec: dict, *, paths: list[str], declared_field_only: bool,
+                      field_conflicted: bool, base_content: bytes | None, base_value: str | None,
+                      pr_value: str | None, base_changed: bool | None) -> dict:
+    """Decide the declared field for a merge from its owing paths.
+
+    base_changed says whether the base changed the declared file since the merge base; it is
+    asked only when paths owe a version, and is None otherwise.
+    """
     if paths:
-        common = _git_text(["merge-base", start, pinned], root, "read merge base")
-        changed = _git_text(
-            ["diff", "--no-renames", "--name-only", "-z", common, pinned,
-             "--", f":(literal){path}"], root, "read base-side version changes")
-        if changed:
+        if base_changed:
             if base_content is None:
                 raise WorkError("declared base version file is unavailable")
             value = version_policy.increment(base_content, spec)
@@ -10180,6 +10246,45 @@ def _merge_version_decision(root: Path, start: str, pinned: str, spec: dict | No
     return {"owed": bool(paths), "paths": paths, "declared_field_only": declared_field_only,
             "field_conflicted": field_conflicted, "base_value": base_value, "pr_value": pr_value,
             "value": value, "reason": reason}
+
+
+def _merge_version_decision(root: Path, start: str, pinned: str, spec: dict | None,
+                            rules: dict, *, merged: str, declared_override: bytes | None = None,
+                            field_conflicted: bool = False, pr_value: str | None = None,
+                            conflicted: tuple[str, ...] = (),
+                            base: tuple[bytes | None, str | None] | None = None) -> dict | None:
+    """Decide the declared field for a merge from the one owing count the next report applies.
+
+    conflicted names the paths still left to the builder: the pull request side changed each
+    of them, whatever content the dry run left there, so each counts as a changed record.
+    base is the declared file at the pinned base and its field, when the caller has read them.
+    Design: lib/DESIGN.md#the-merge-obligation
+    """
+    if spec is None:
+        return None
+    path = spec["path"]
+    base_content, base_value = base if base is not None else _declared_base_value(root, pinned, spec)
+    records = _owing_records(_local_version_records(root, pinned, merged), conflicted)
+    after: bytes | Exception | None = declared_override
+    owing = _version_owing(records, spec, rules, None)
+    if declared_override is None and (not field_conflicted or owing is None):
+        try:
+            after = _policy_blob(root, merged, path)
+        except (OSError, UnicodeError, ValueError, WorkError) as exc:
+            after = exc
+    paths, declared_field_only = owing or _version_owing(
+        records, spec, rules, _field_only(base_content, after, spec))
+    if not field_conflicted:
+        pr_value = _carried_field(spec, after)
+    base_changed = None
+    if paths:
+        common = _git_text(["merge-base", start, pinned], root, "read merge base")
+        base_changed = bool(_git_text(
+            ["diff", "--no-renames", "--name-only", "-z", common, pinned,
+             "--", f":(literal){path}"], root, "read base-side version changes"))
+    return _version_decision(spec, paths=paths, declared_field_only=declared_field_only,
+                             field_conflicted=field_conflicted, base_content=base_content,
+                             base_value=base_value, pr_value=pr_value, base_changed=base_changed)
 
 
 def _cloud_practice(state, stage, vendor, resumed=None, session=None) -> str | None:
@@ -10271,75 +10376,143 @@ class MergeObligation:
         return "\n".join(lines)
 
 
+def _obligation_prospective(resolved: tuple | None, stage: str, continuity: str | None,
+                            repo: str, issue: int) -> bool:
+    """Whether the obligation is composed for a build root not yet created: only a fresh build may be."""
+    if resolved is not None:
+        return False
+    if stage != "build" or continuity != "fresh":
+        raise WorkError(f"no active implementation registration matches {repo}#{issue}")
+    return True
+
+
+def _obligation_lineage(request: dict, root_matches: bool | None, branch: str | None,
+                        number: object) -> None:
+    """A resume bundle must belong to this implementation root, branch and pull request.
+
+    root_matches is whether the bundle's root is this root, or None when it names none.
+    """
+    prior_branch = request.get("lineage_branch")
+    prior_pr = request.get("lineage_pull_request")
+    if root_matches is False:
+        raise WorkError("resume bundle belongs to a different implementation root")
+    if prior_branch and branch and prior_branch != branch:
+        raise WorkError("resume bundle belongs to a different implementation branch")
+    if prior_pr is not None and prior_pr != number:
+        raise WorkError("resume bundle belongs to a different implementing pull request")
+
+
+def _obligation_number(pr: dict, context: bool) -> int:
+    """The implementing pull request's number; context is whether GitHub and the policy were supplied."""
+    if not context:
+        raise WorkError("merge obligation requires the entrance GitHub and policy context")
+    number = pr.get("number")
+    if not isinstance(number, int) or isinstance(number, bool):
+        raise WorkError("merge obligation requires one implementing pull request")
+    return number
+
+
+def _obligation_base(current: object, endpoint: str, number: int, repo: str,
+                     branch: str | None, prospective: bool) -> dict:
+    """The base of a pull request that can take a merge obligation: open, unmerged, and on the registered branch."""
+    current = _dict(current, endpoint)
+    if (current.get("number") != number or current.get("state") != "open"
+            or current.get("merged_at") or current.get("merged") is True):
+        raise WorkError("merge obligation requires the still-open implementing pull request")
+    base = _pull_coordinates(current)["base"]
+    head = _dict(current.get("head"), endpoint)
+    if not prospective:
+        head_repository = _dict(head.get("repo"), endpoint)
+        if head.get("ref") != branch or head_repository.get("full_name") != repo:
+            raise WorkError("merge obligation pull request does not name the registered repository and branch")
+    return base
+
+
+def _dry_merge_command(start: str, pinned: str, prospective: bool) -> list[str]:
+    # A new worktree receives the committed destination attributes, not loose holder edits.
+    return ([f"--attr-source={start}"] if prospective else []) + [
+        "merge-tree", "--write-tree", "--no-messages", "-z", start, pinned]
+
+
+def _dry_merge_tree(merged: subprocess.CompletedProcess[bytes]) -> tuple[str, bytes]:
+    """Read `git merge-tree --write-tree -z`: the tree it wrote and its stage records."""
+    if merged.returncode not in {0, 1}:
+        raise WorkError(f"merge-obligation dry run failed: {_git_failure(merged)}")
+    tree, separator, stages = merged.stdout.partition(b"\0")
+    if not separator or re.fullmatch(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})", tree) is None:
+        raise WorkError("invalid merge-obligation dry-run tree result")
+    return tree.decode("ascii"), stages
+
+
+def _dry_merge_conflicts(returncode: int, stages: bytes) -> dict[str, dict[int, tuple[str, str]]] | None:
+    """The conflicted paths a dry merge listed, or None for a clean merge, which owes nothing."""
+    conflicts = _conflict_stages(stages)
+    if returncode == 0:
+        if conflicts:
+            raise WorkError("invalid clean merge-obligation result has conflict stages")
+        return None
+    if not conflicts:
+        raise WorkError("invalid conflicted merge-obligation result has no affected paths")
+    return conflicts
+
+
+def _obligation_conflicts(conflicts: dict, spec: dict | None, field_resolved: bool) -> tuple[str, ...]:
+    """The paths left to the builder: every conflict but a version file whose field alone conflicted."""
+    return tuple(path for path in conflicts
+                 if not (field_resolved and spec is not None and path == spec["path"]))
+
+
+def _obligation_adjustment(spec: dict | None, decision: dict | None) -> dict | None:
+    """The version adjustment a merge obligation prescribes, when the decision sets a value."""
+    if spec is None or decision is None or decision["value"] is None:
+        return None
+    return {**spec, "value": decision["value"], "owed": decision["owed"], "reason": decision["reason"]}
+
+
 def _compose_merge_obligation(state: WorkState, decision: Decision, holder: Path,
                                instalment: str | None, source: ResumeSource | None,
                                transport: GitHubREST | None,
                                rules: dict | None) -> MergeObligation | None:
+    """Ask git and GitHub what a merge obligation turns on, and hand each answer to its decision.
+
+    Design: lib/DESIGN.md#the-merge-obligation
+    """
     try:
         resolved = resolve_implementation_root(
             holder, state.repo, state.issue_number, instalment, migrate=False)
-        prospective = resolved is None
+        prospective = _obligation_prospective(
+            resolved, decision.stage, decision.continuity, state.repo, state.issue_number)
         if prospective:
-            if decision.stage != "build" or decision.continuity != "fresh":
-                raise WorkError(f"no active implementation registration matches {state.repo}#{state.issue_number}")
             root, branch = canonical_holder_root(holder), None
         else:
             root, branch, _legacy = resolved
         if source is not None:
             prior_root = source.request.get("root")
-            prior_branch = source.request.get("lineage_branch")
-            prior_pr = source.request.get("lineage_pull_request")
-            if isinstance(prior_root, str) and prior_root and not _same_path(Path(prior_root), root):
-                raise WorkError("resume bundle belongs to a different implementation root")
-            if prior_branch and branch and prior_branch != branch:
-                raise WorkError("resume bundle belongs to a different implementation branch")
-            if prior_pr is not None and prior_pr != state.pr.get("number"):
-                raise WorkError("resume bundle belongs to a different implementing pull request")
+            _obligation_lineage(
+                source.request,
+                _same_path(Path(prior_root), root) if isinstance(prior_root, str) and prior_root else None,
+                branch, state.pr.get("number"))
     except WorkError as exc:
         raise _LaunchRootError(str(exc)) from exc
     try:
-        if transport is None or rules is None:
-            raise WorkError("merge obligation requires the entrance GitHub and policy context")
-        number = state.pr.get("number")
-        if not isinstance(number, int) or isinstance(number, bool):
-            raise WorkError("merge obligation requires one implementing pull request")
+        number = _obligation_number(state.pr, transport is not None and rules is not None)
         endpoint = f"repos/{state.repo}/pulls/{number}"
-        current = _dict(transport.get(endpoint), endpoint)
-        if (current.get("number") != number or current.get("state") != "open"
-                or current.get("merged_at") or current.get("merged") is True):
-            raise WorkError("merge obligation requires the still-open implementing pull request")
-        base = _pull_coordinates(current)["base"]
-        head = _dict(current.get("head"), endpoint)
-        if not prospective:
-            head_repository = _dict(head.get("repo"), endpoint)
-            if head.get("ref") != branch or head_repository.get("full_name") != state.repo:
-                raise WorkError("merge obligation pull request does not name the registered repository and branch")
+        base = _obligation_base(transport.get(endpoint), endpoint, number, state.repo, branch, prospective)
         start = _git_text(["rev-parse", "--verify", "HEAD^{commit}"], root,
                           "read merge-obligation implementation head")
         pinned, _endpoint = _pin_merge_base(transport, base, root, "merge obligation")
         spec = version_policy.declaration(rules)
-        # A new worktree receives the committed destination attributes, not loose holder edits.
-        command = ([f"--attr-source={start}"] if prospective else []) + [
-            "merge-tree", "--write-tree", "--no-messages", "-z", start, pinned]
-        merged = _git(command, root)
-        if merged.returncode not in {0, 1}:
-            raise WorkError(f"merge-obligation dry run failed: {_git_failure(merged)}")
-        tree, separator, stages = merged.stdout.partition(b"\0")
-        if not separator or re.fullmatch(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})", tree) is None:
-            raise WorkError("invalid merge-obligation dry-run tree result")
-        checked_tree = _git(["cat-file", "-e", tree.decode("ascii") + "^{tree}"], root)
+        merged = _git(_dry_merge_command(start, pinned, prospective), root)
+        tree, stages = _dry_merge_tree(merged)
+        checked_tree = _git(["cat-file", "-e", tree + "^{tree}"], root)
         if checked_tree.returncode:
             raise WorkError(f"cannot read merge-obligation result tree: {_git_failure(checked_tree)}")
-        conflicts = _conflict_stages(stages)
-        if merged.returncode == 0:
-            if conflicts:
-                raise WorkError("invalid clean merge-obligation result has conflict stages")
+        conflicts = _dry_merge_conflicts(merged.returncode, stages)
+        if conflicts is None:
             return None
-        if not conflicts:
-            raise WorkError("invalid conflicted merge-obligation result has no affected paths")
-        adjustment = None
+        remaining, version = tuple(conflicts), None
         if spec:
-            _content, base_value = _declared_base_value(root, pinned, spec)
+            declared = _declared_base_value(root, pinned, spec)
             field_conflicted, pr_value, override = spec["path"] in conflicts, None, None
             if field_conflicted:
                 # Decide on the field as the PR side carried it, before any placeholder;
@@ -10347,20 +10520,16 @@ def _compose_merge_obligation(state: WorkState, decision: Decision, holder: Path
                 pr_value = _conflict_side_field(root, spec, conflicts[spec["path"]])
                 try:
                     override, pr_value = _version_conflict_content(
-                        root, spec, conflicts[spec["path"]], base_value)
+                        root, spec, conflicts[spec["path"]], declared[1])
                 except _VersionConflict:
                     pass
-                else:
-                    del conflicts[spec["path"]]
-            decision = _merge_version_decision(
-                root, start, pinned, spec, rules, merged=tree.decode("ascii"),
+            remaining = _obligation_conflicts(conflicts, spec, override is not None)
+            version = _merge_version_decision(
+                root, start, pinned, spec, rules, merged=tree,
                 declared_override=override, field_conflicted=field_conflicted, pr_value=pr_value,
-                conflicted=tuple(conflicts))
-            if decision["value"] is not None:
-                adjustment = {**spec, "value": decision["value"], "owed": decision["owed"],
-                              "reason": decision["reason"]}
+                conflicted=remaining, base=declared)
         return MergeObligation(start, str(base["repository"]), str(base["ref"]), pinned,
-                               tuple(sorted(conflicts)), adjustment)
+                               tuple(sorted(remaining)), _obligation_adjustment(spec, version))
     except (KeyError, OSError, UnicodeError, ValueError, subprocess.SubprocessError) as exc:
         raise WorkError(f"cannot derive merge obligation: {exc}") from exc
 
@@ -10373,6 +10542,17 @@ def _catch_up_conflicts(root: Path) -> list[str]:
         return [path.decode("utf-8") for path in result.stdout.split(b"\0") if path]
     except UnicodeError as exc:
         raise WorkError("catch-up conflict path is not UTF-8") from exc
+
+
+def _catch_up_merge_outcome(prepared: subprocess.CompletedProcess[bytes], conflicts: list[str],
+                            had_conflicts: bool, residual: str | None) -> None:
+    """A prepared catch-up merge lands only with nothing left conflicted; what is left goes to the builder."""
+    if conflicts:
+        detail = "builder-required: conflicts outside the declared field: " + ", ".join(
+            json.dumps(path, ensure_ascii=True) for path in conflicts)
+        raise WorkError(detail + (f"; {residual}" if residual else ""))
+    if prepared.returncode and not had_conflicts:
+        raise WorkError(f"catch-up merge failed: {_git_failure(prepared)}")
 
 
 def _execute_catch_up(transport: GitHubREST, state: WorkState, holder: Path,
@@ -10456,12 +10636,7 @@ def _execute_catch_up(transport: GitHubREST, state: WorkState, holder: Path,
             except _VersionConflict as exc:
                 residual = str(exc)
             conflicts = _catch_up_conflicts(root)
-        if conflicts:
-            detail = "builder-required: conflicts outside the declared field: " + ", ".join(
-                json.dumps(path, ensure_ascii=True) for path in conflicts)
-            raise WorkError(detail + (f"; {residual}" if residual else ""))
-        if prepared.returncode and not had_conflicts:
-            raise WorkError(f"catch-up merge failed: {_git_failure(prepared)}")
+        _catch_up_merge_outcome(prepared, conflicts, had_conflicts, residual)
         decision = None
         if spec:
             merged = _git_text(["write-tree"], root, "record the catch-up merged result")
