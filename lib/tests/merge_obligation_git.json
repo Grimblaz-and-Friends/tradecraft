@@ -1,0 +1,6122 @@
+{
+ "about": "What git and the stand-in GitHub answered _compose_merge_obligation in each scenario, recorded from real git at 9b7455a's fixtures; read by test_merge_obligation.py.",
+ "scenarios": {
+  "base-ref": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "1154dd59b1fc4cc6e5236c41d013aee950998751",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "0b9b9f515852ba73dfef97cd8a8d7b2e3dbe9764",
+       "ref": "release/\u00e9",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "1154dd59b1fc4cc6e5236c41d013aee950998751\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/release%2F%C3%A9",
+     "answer": {
+      "object": {
+       "sha": "0b9b9f515852ba73dfef97cd8a8d7b2e3dbe9764"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "shipping\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "shipping/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "shipping",
+      "refs/heads/release/\u00e9"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "0b9b9f515852ba73dfef97cd8a8d7b2e3dbe9764\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "1154dd59b1fc4cc6e5236c41d013aee950998751",
+      "0b9b9f515852ba73dfef97cd8a8d7b2e3dbe9764"
+     ],
+     "rc": 1,
+     "stdout": "a63fe6156848d0b7b4df5df894d8037a790cc49e\u0000100644 3367afdbbf91e638efe983616377c60477cc6612 1\tsrc/own\u0000100644 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 2\tsrc/own\u0000100644 9566806731ad115fdfbd5dc756c622aeb7198b23 3\tsrc/own\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 48ffdd9685e92244c84d9b60be4932c487856975 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "a63fe6156848d0b7b4df5df894d8037a790cc49e^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "0b9b9f515852ba73dfef97cd8a8d7b2e3dbe9764",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "merge-file",
+      "--stdout",
+      "<ours>",
+      "<base>",
+      "<theirs>"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"0.0.0\",\"name\":\"own\"}\n",
+     "inputs": [
+      "{\"version\":\"0.0.0\",\"name\":\"own\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n"
+     ]
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "0b9b9f515852ba73dfef97cd8a8d7b2e3dbe9764",
+      "a63fe6156848d0b7b4df5df894d8037a790cc49e"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 9566806 89c7818 M\u0000src/own\u0000:100644 100644 2c04e8a 8d8dfd3 M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "merge-base",
+      "1154dd59b1fc4cc6e5236c41d013aee950998751",
+      "0b9b9f515852ba73dfef97cd8a8d7b2e3dbe9764"
+     ],
+     "rc": 0,
+     "stdout": "4bb482bd40091f82979056bd886a85632ba84adb\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "4bb482bd40091f82979056bd886a85632ba84adb",
+      "0b9b9f515852ba73dfef97cd8a8d7b2e3dbe9764",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "behind-clean": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "303ed36d32af50d567378fbdbb4f903fd2f021bb",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "550718171553ee5eea9f22ec0f08d3f97dbe8e1e",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "d1b03abd5afe65802952139b733efbe259825f5c\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "550718171553ee5eea9f22ec0f08d3f97dbe8e1e"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "550718171553ee5eea9f22ec0f08d3f97dbe8e1e\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "d1b03abd5afe65802952139b733efbe259825f5c",
+      "550718171553ee5eea9f22ec0f08d3f97dbe8e1e"
+     ],
+     "rc": 0,
+     "stdout": "d2c802f9bc62049b2128fd53300f8d0cdc391e7c\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "d2c802f9bc62049b2128fd53300f8d0cdc391e7c^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    }
+   ]
+  },
+  "changed-other-member": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "40616156be01a10c7d7ef5769362fba46ab5c322",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "72b7ec1f18ba809da80803d640bdabc9711b5e4b",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "40616156be01a10c7d7ef5769362fba46ab5c322\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "72b7ec1f18ba809da80803d640bdabc9711b5e4b"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "72b7ec1f18ba809da80803d640bdabc9711b5e4b\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "40616156be01a10c7d7ef5769362fba46ab5c322",
+      "72b7ec1f18ba809da80803d640bdabc9711b5e4b"
+     ],
+     "rc": 1,
+     "stdout": "195179b7c9aa0cc98a597a1db86faaad5c29d8d9\u0000100644 3367afdbbf91e638efe983616377c60477cc6612 1\tsrc/own\u0000100644 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 2\tsrc/own\u0000100644 9566806731ad115fdfbd5dc756c622aeb7198b23 3\tsrc/own\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "195179b7c9aa0cc98a597a1db86faaad5c29d8d9^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "72b7ec1f18ba809da80803d640bdabc9711b5e4b",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob dbbe9ddfc39d1256f8bd3e4791b07baf7e1e1b14\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "dbbe9ddfc39d1256f8bd3e4791b07baf7e1e1b14"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"base\"}\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "72b7ec1f18ba809da80803d640bdabc9711b5e4b",
+      "195179b7c9aa0cc98a597a1db86faaad5c29d8d9"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 9566806 7384d39 M\u0000src/own\u0000"
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "195179b7c9aa0cc98a597a1db86faaad5c29d8d9",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob dbbe9ddfc39d1256f8bd3e4791b07baf7e1e1b14\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "dbbe9ddfc39d1256f8bd3e4791b07baf7e1e1b14"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"base\"}\n"
+    },
+    {
+     "git": [
+      "merge-base",
+      "40616156be01a10c7d7ef5769362fba46ab5c322",
+      "72b7ec1f18ba809da80803d640bdabc9711b5e4b"
+     ],
+     "rc": 0,
+     "stdout": "c2bfc87a15790354dd0855935cd22efb81b3b6f9\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "c2bfc87a15790354dd0855935cd22efb81b3b6f9",
+      "72b7ec1f18ba809da80803d640bdabc9711b5e4b",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "contained": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "b8b494a638c0c5d79b7aad3dd6978b3d78475373",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "ee6ff363b276aa141961e3efac6d21baf2eb365c",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "b8b494a638c0c5d79b7aad3dd6978b3d78475373\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "ee6ff363b276aa141961e3efac6d21baf2eb365c"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "ee6ff363b276aa141961e3efac6d21baf2eb365c\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "b8b494a638c0c5d79b7aad3dd6978b3d78475373",
+      "ee6ff363b276aa141961e3efac6d21baf2eb365c"
+     ],
+     "rc": 0,
+     "stdout": "fe9757682a021b72c0c4585e65622ee0b5efa554\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "fe9757682a021b72c0c4585e65622ee0b5efa554^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    }
+   ]
+  },
+  "diverged-clean": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "b8b494a638c0c5d79b7aad3dd6978b3d78475373",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "82150d39182332ea2b8ff743a6b7cb734777496e",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "b8b494a638c0c5d79b7aad3dd6978b3d78475373\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "82150d39182332ea2b8ff743a6b7cb734777496e"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "82150d39182332ea2b8ff743a6b7cb734777496e\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "b8b494a638c0c5d79b7aad3dd6978b3d78475373",
+      "82150d39182332ea2b8ff743a6b7cb734777496e"
+     ],
+     "rc": 0,
+     "stdout": "3d5bd30cab3710d8299d8f4594c63bd39f189aca\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "3d5bd30cab3710d8299d8f4594c63bd39f189aca^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    }
+   ]
+  },
+  "fresh-attributes": {
+   "branch": null,
+   "prospective": true,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "git": [
+      "rev-parse",
+      "--show-toplevel"
+     ],
+     "rc": 0,
+     "stdout": "<root>\n"
+    },
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "4f94664c112df363dd76b69ef746adcfad26092e",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "e2d5487d96371540e36b61f3ad365de0ff02fd48",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "4f94664c112df363dd76b69ef746adcfad26092e\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "e2d5487d96371540e36b61f3ad365de0ff02fd48"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 128,
+     "stdout": "",
+     "stderr": "fatal: HEAD does not point to a branch\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "e2d5487d96371540e36b61f3ad365de0ff02fd48\n"
+    },
+    {
+     "git": [
+      "--attr-source=4f94664c112df363dd76b69ef746adcfad26092e",
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "4f94664c112df363dd76b69ef746adcfad26092e",
+      "e2d5487d96371540e36b61f3ad365de0ff02fd48"
+     ],
+     "rc": 1,
+     "stdout": "cc71f95a2394767ec2509467d89b22dfefb90bfb\u0000100644 3367afdbbf91e638efe983616377c60477cc6612 1\tsrc/own\u0000100644 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 2\tsrc/own\u0000100644 9566806731ad115fdfbd5dc756c622aeb7198b23 3\tsrc/own\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 48ffdd9685e92244c84d9b60be4932c487856975 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "cc71f95a2394767ec2509467d89b22dfefb90bfb^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "e2d5487d96371540e36b61f3ad365de0ff02fd48",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "merge-file",
+      "--stdout",
+      "<ours>",
+      "<base>",
+      "<theirs>"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"0.0.0\",\"name\":\"own\"}\n",
+     "inputs": [
+      "{\"version\":\"0.0.0\",\"name\":\"own\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n"
+     ]
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "e2d5487d96371540e36b61f3ad365de0ff02fd48",
+      "cc71f95a2394767ec2509467d89b22dfefb90bfb"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 9566806 5525fd1 M\u0000src/own\u0000:100644 100644 2c04e8a 9d94cf6 M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "merge-base",
+      "4f94664c112df363dd76b69ef746adcfad26092e",
+      "e2d5487d96371540e36b61f3ad365de0ff02fd48"
+     ],
+     "rc": 0,
+     "stdout": "c459bc926edd10817dfcdc4596d9aeeb358d69e3\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "c459bc926edd10817dfcdc4596d9aeeb358d69e3",
+      "e2d5487d96371540e36b61f3ad365de0ff02fd48",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "invalid-stage-duplicate-member": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "d4dafb9400e0b65b11ab6701a4fe6ca6bd7c3d5a",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "ae0a2f46e73cb76ba9e4313c38be05d711e4edfa",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "d4dafb9400e0b65b11ab6701a4fe6ca6bd7c3d5a\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "ae0a2f46e73cb76ba9e4313c38be05d711e4edfa"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "ae0a2f46e73cb76ba9e4313c38be05d711e4edfa\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "d4dafb9400e0b65b11ab6701a4fe6ca6bd7c3d5a",
+      "ae0a2f46e73cb76ba9e4313c38be05d711e4edfa"
+     ],
+     "rc": 1,
+     "stdout": "9ccc87e5e02161c80178e3403096c1a2dcfe9de4\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 a572fd07ff88e3d2b82ac6eabb90274870fc1b5b 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "9ccc87e5e02161c80178e3403096c1a2dcfe9de4^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "ae0a2f46e73cb76ba9e4313c38be05d711e4edfa",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "a572fd07ff88e3d2b82ac6eabb90274870fc1b5b"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"homepage\":\"own\",\"homepage\":\"other\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "a572fd07ff88e3d2b82ac6eabb90274870fc1b5b"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"homepage\":\"own\",\"homepage\":\"other\"}\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "ae0a2f46e73cb76ba9e4313c38be05d711e4edfa",
+      "9ccc87e5e02161c80178e3403096c1a2dcfe9de4"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 100644 2c04e8a a7fc535 M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "9ccc87e5e02161c80178e3403096c1a2dcfe9de4",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob a7fc535a7ed4f5b92df249f5d606d4b42a34ac9c\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "a7fc535a7ed4f5b92df249f5d606d4b42a34ac9c"
+     ],
+     "rc": 0,
+     "stdout": "<<<<<<< d4dafb9400e0b65b11ab6701a4fe6ca6bd7c3d5a\n{\"version\":\"1.3.0\",\"homepage\":\"own\",\"homepage\":\"other\"}\n=======\n{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n>>>>>>> ae0a2f46e73cb76ba9e4313c38be05d711e4edfa\n"
+    },
+    {
+     "git": [
+      "merge-base",
+      "d4dafb9400e0b65b11ab6701a4fe6ca6bd7c3d5a",
+      "ae0a2f46e73cb76ba9e4313c38be05d711e4edfa"
+     ],
+     "rc": 0,
+     "stdout": "d9172bb1eea013251365b28961937136070dfe2c\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "d9172bb1eea013251365b28961937136070dfe2c",
+      "ae0a2f46e73cb76ba9e4313c38be05d711e4edfa",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "invalid-stage-invalid-constant": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "908b4b926177c0e547d4aeca1ff4dbec7ed9ebd3",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "249fe0800780e6c776e98b12a81ccd960ca18b53",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "908b4b926177c0e547d4aeca1ff4dbec7ed9ebd3\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "249fe0800780e6c776e98b12a81ccd960ca18b53"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "249fe0800780e6c776e98b12a81ccd960ca18b53\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "908b4b926177c0e547d4aeca1ff4dbec7ed9ebd3",
+      "249fe0800780e6c776e98b12a81ccd960ca18b53"
+     ],
+     "rc": 1,
+     "stdout": "ac63419735aa24d9b90f77e53b1e552ce3b20c9f\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 73aaf6ccbf335b2eb644b42178030afb45d32304 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "ac63419735aa24d9b90f77e53b1e552ce3b20c9f^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "249fe0800780e6c776e98b12a81ccd960ca18b53",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "73aaf6ccbf335b2eb644b42178030afb45d32304"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"other\":NaN}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "73aaf6ccbf335b2eb644b42178030afb45d32304"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"other\":NaN}\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "249fe0800780e6c776e98b12a81ccd960ca18b53",
+      "ac63419735aa24d9b90f77e53b1e552ce3b20c9f"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 100644 2c04e8a 728af6b M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "ac63419735aa24d9b90f77e53b1e552ce3b20c9f",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 728af6bf38faeb3379b1dd92186a68e049a4b9ae\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "728af6bf38faeb3379b1dd92186a68e049a4b9ae"
+     ],
+     "rc": 0,
+     "stdout": "<<<<<<< 908b4b926177c0e547d4aeca1ff4dbec7ed9ebd3\n{\"version\":\"1.3.0\",\"other\":NaN}\n=======\n{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n>>>>>>> 249fe0800780e6c776e98b12a81ccd960ca18b53\n"
+    },
+    {
+     "git": [
+      "merge-base",
+      "908b4b926177c0e547d4aeca1ff4dbec7ed9ebd3",
+      "249fe0800780e6c776e98b12a81ccd960ca18b53"
+     ],
+     "rc": 0,
+     "stdout": "a454304bce3ce732ebb9475d977caa8e9e2f87d2\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "a454304bce3ce732ebb9475d977caa8e9e2f87d2",
+      "249fe0800780e6c776e98b12a81ccd960ca18b53",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "invalid-stage-invalid-version": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "a00b45e7cacc3e0707d9a6aef53826216b81243f",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "5c0af84e3b6a3b7b12b1a9c2c18c740a77d924c8",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "a00b45e7cacc3e0707d9a6aef53826216b81243f\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "5c0af84e3b6a3b7b12b1a9c2c18c740a77d924c8"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "5c0af84e3b6a3b7b12b1a9c2c18c740a77d924c8\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "a00b45e7cacc3e0707d9a6aef53826216b81243f",
+      "5c0af84e3b6a3b7b12b1a9c2c18c740a77d924c8"
+     ],
+     "rc": 1,
+     "stdout": "db8f9714cea08d836e93cec285c8bea05cac9af2\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 29562792c7aa03434bf518633c819c558c36e669 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "db8f9714cea08d836e93cec285c8bea05cac9af2^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "5c0af84e3b6a3b7b12b1a9c2c18c740a77d924c8",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "29562792c7aa03434bf518633c819c558c36e669"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":false}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "29562792c7aa03434bf518633c819c558c36e669"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":false}\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "5c0af84e3b6a3b7b12b1a9c2c18c740a77d924c8",
+      "db8f9714cea08d836e93cec285c8bea05cac9af2"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 100644 2c04e8a bfe2640 M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "db8f9714cea08d836e93cec285c8bea05cac9af2",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob bfe2640c727a5e3ea0028de253faa23b8872f59b\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "bfe2640c727a5e3ea0028de253faa23b8872f59b"
+     ],
+     "rc": 0,
+     "stdout": "<<<<<<< a00b45e7cacc3e0707d9a6aef53826216b81243f\n{\"version\":false}\n=======\n{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n>>>>>>> 5c0af84e3b6a3b7b12b1a9c2c18c740a77d924c8\n"
+    },
+    {
+     "git": [
+      "merge-base",
+      "a00b45e7cacc3e0707d9a6aef53826216b81243f",
+      "5c0af84e3b6a3b7b12b1a9c2c18c740a77d924c8"
+     ],
+     "rc": 0,
+     "stdout": "7cdf001d944d6eefe1c466554448aa11417c555f\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "7cdf001d944d6eefe1c466554448aa11417c555f",
+      "5c0af84e3b6a3b7b12b1a9c2c18c740a77d924c8",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "invalid-stage-non-object": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "d76c6f68097ff7a9063412a815a14b968560130f",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "eef5dae01476f403834b7b8b94b4f05db3b6724b",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "d76c6f68097ff7a9063412a815a14b968560130f\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "eef5dae01476f403834b7b8b94b4f05db3b6724b"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "eef5dae01476f403834b7b8b94b4f05db3b6724b\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "d76c6f68097ff7a9063412a815a14b968560130f",
+      "eef5dae01476f403834b7b8b94b4f05db3b6724b"
+     ],
+     "rc": 1,
+     "stdout": "d61bef5b92dc30ad98bf8b6bf44eaa85b4667522\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 fe51488c7066f6687ef680d6bfaa4f7768ef205c 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "d61bef5b92dc30ad98bf8b6bf44eaa85b4667522^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "eef5dae01476f403834b7b8b94b4f05db3b6724b",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "fe51488c7066f6687ef680d6bfaa4f7768ef205c"
+     ],
+     "rc": 0,
+     "stdout": "[]\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "fe51488c7066f6687ef680d6bfaa4f7768ef205c"
+     ],
+     "rc": 0,
+     "stdout": "[]\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "eef5dae01476f403834b7b8b94b4f05db3b6724b",
+      "d61bef5b92dc30ad98bf8b6bf44eaa85b4667522"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 100644 2c04e8a caa9f05 M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "d61bef5b92dc30ad98bf8b6bf44eaa85b4667522",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob caa9f056bb33c272f9073773af5ec47d5f4b28f7\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "caa9f056bb33c272f9073773af5ec47d5f4b28f7"
+     ],
+     "rc": 0,
+     "stdout": "<<<<<<< d76c6f68097ff7a9063412a815a14b968560130f\n[]\n=======\n{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n>>>>>>> eef5dae01476f403834b7b8b94b4f05db3b6724b\n"
+    },
+    {
+     "git": [
+      "merge-base",
+      "d76c6f68097ff7a9063412a815a14b968560130f",
+      "eef5dae01476f403834b7b8b94b4f05db3b6724b"
+     ],
+     "rc": 0,
+     "stdout": "7ba3013c7703177394a1df1571ac9afa0ae50f61\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "7ba3013c7703177394a1df1571ac9afa0ae50f61",
+      "eef5dae01476f403834b7b8b94b4f05db3b6724b",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "invalid-stage-non-utf8": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "29e15e0dd2c490ed8167abd666325ec44d9f96d3",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "ffc4cbde4e2a5c580ba67ccf726b4325ae59d6cc",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "29e15e0dd2c490ed8167abd666325ec44d9f96d3\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "ffc4cbde4e2a5c580ba67ccf726b4325ae59d6cc"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "ffc4cbde4e2a5c580ba67ccf726b4325ae59d6cc\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "29e15e0dd2c490ed8167abd666325ec44d9f96d3",
+      "ffc4cbde4e2a5c580ba67ccf726b4325ae59d6cc"
+     ],
+     "rc": 1,
+     "stdout": "b7899d0f9e83352efc9365746e55f6e2bb43b59d\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 29e181ebb88626236ef10f2af5bc94781c8061f1 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "b7899d0f9e83352efc9365746e55f6e2bb43b59d^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "ffc4cbde4e2a5c580ba67ccf726b4325ae59d6cc",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "29e181ebb88626236ef10f2af5bc94781c8061f1"
+     ],
+     "rc": 0,
+     "stdout": "\udcff\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "29e181ebb88626236ef10f2af5bc94781c8061f1"
+     ],
+     "rc": 0,
+     "stdout": "\udcff\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "ffc4cbde4e2a5c580ba67ccf726b4325ae59d6cc",
+      "b7899d0f9e83352efc9365746e55f6e2bb43b59d"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 100644 2c04e8a 1e7de8e M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "b7899d0f9e83352efc9365746e55f6e2bb43b59d",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 1e7de8eab888f0338fca5cd42739d8651135c50d\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "1e7de8eab888f0338fca5cd42739d8651135c50d"
+     ],
+     "rc": 0,
+     "stdout": "<<<<<<< 29e15e0dd2c490ed8167abd666325ec44d9f96d3\n\udcff\n=======\n{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n>>>>>>> ffc4cbde4e2a5c580ba67ccf726b4325ae59d6cc\n"
+    },
+    {
+     "git": [
+      "merge-base",
+      "29e15e0dd2c490ed8167abd666325ec44d9f96d3",
+      "ffc4cbde4e2a5c580ba67ccf726b4325ae59d6cc"
+     ],
+     "rc": 0,
+     "stdout": "141b7c065ce9091e20bad398954580401d067ca6\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "141b7c065ce9091e20bad398954580401d067ca6",
+      "ffc4cbde4e2a5c580ba67ccf726b4325ae59d6cc",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "lab-only-base-value": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "lib/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "85b34f52a5e3841a2422e2fa56e5029ce983b10c",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "b9fa2601d5fb44b4697a19e858975d30199aaa26",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "85b34f52a5e3841a2422e2fa56e5029ce983b10c\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "b9fa2601d5fb44b4697a19e858975d30199aaa26"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "b9fa2601d5fb44b4697a19e858975d30199aaa26\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "85b34f52a5e3841a2422e2fa56e5029ce983b10c",
+      "b9fa2601d5fb44b4697a19e858975d30199aaa26"
+     ],
+     "rc": 1,
+     "stdout": "2f56ae751ccfaf6dd460f359451a03ab2f88a41a\u0000100644 3367afdbbf91e638efe983616377c60477cc6612 1\tsrc/own\u0000100644 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 2\tsrc/own\u0000100644 9566806731ad115fdfbd5dc756c622aeb7198b23 3\tsrc/own\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "2f56ae751ccfaf6dd460f359451a03ab2f88a41a^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "b9fa2601d5fb44b4697a19e858975d30199aaa26",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "b9fa2601d5fb44b4697a19e858975d30199aaa26",
+      "2f56ae751ccfaf6dd460f359451a03ab2f88a41a"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 9566806 3429ba5 M\u0000src/own\u0000"
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "2f56ae751ccfaf6dd460f359451a03ab2f88a41a",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    }
+   ]
+  },
+  "lab-only-field-conflict": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "lib/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "88031de0fd39b6ab77996dd6296595cff95fb75b",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "50bc185cb8300e7ca03e58a122b75ff3e6b78520",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "88031de0fd39b6ab77996dd6296595cff95fb75b\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "50bc185cb8300e7ca03e58a122b75ff3e6b78520"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "50bc185cb8300e7ca03e58a122b75ff3e6b78520\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "88031de0fd39b6ab77996dd6296595cff95fb75b",
+      "50bc185cb8300e7ca03e58a122b75ff3e6b78520"
+     ],
+     "rc": 1,
+     "stdout": "28b42c7835f17b560db0e05935fb7985905731ed\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 6cda95c7e7e1d9021393c98b510d9c0d990129a8 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "28b42c7835f17b560db0e05935fb7985905731ed^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "50bc185cb8300e7ca03e58a122b75ff3e6b78520",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "6cda95c7e7e1d9021393c98b510d9c0d990129a8"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "6cda95c7e7e1d9021393c98b510d9c0d990129a8"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "merge-file",
+      "--stdout",
+      "<ours>",
+      "<base>",
+      "<theirs>"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+     "inputs": [
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n"
+     ]
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "50bc185cb8300e7ca03e58a122b75ff3e6b78520",
+      "28b42c7835f17b560db0e05935fb7985905731ed"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 100644 2c04e8a 236b28e M\u0000version.json\u0000"
+    }
+   ]
+  },
+  "masked-duplicate": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "dd5c074e009bf8c24f447fd205cceadff9b9ebfd",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "0b703b429fdc9d12adaefb7cddf0c7d134a394c8",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "dd5c074e009bf8c24f447fd205cceadff9b9ebfd\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "0b703b429fdc9d12adaefb7cddf0c7d134a394c8"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "0b703b429fdc9d12adaefb7cddf0c7d134a394c8\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "dd5c074e009bf8c24f447fd205cceadff9b9ebfd",
+      "0b703b429fdc9d12adaefb7cddf0c7d134a394c8"
+     ],
+     "rc": 1,
+     "stdout": "2171a9235c854196be14000672501aff20ed5518\u0000100644 2f1df04cfb74863f4cbc446258f953e65e7d842c 1\tversion.json\u0000100644 4f45b4b7d937226c31da730ada23da51a2e8755a 2\tversion.json\u0000100644 58c80fe1d6cf0c3ad1e8878f1330c8299c9493e4 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "2171a9235c854196be14000672501aff20ed5518^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "0b703b429fdc9d12adaefb7cddf0c7d134a394c8",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 58c80fe1d6cf0c3ad1e8878f1330c8299c9493e4\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "58c80fe1d6cf0c3ad1e8878f1330c8299c9493e4"
+     ],
+     "rc": 0,
+     "stdout": "{\n  \"version\": \"1.4.0\",\n  \"name\": \"fixture\",\n  \"description\": \"fixture\",\n  \"license\": \"MIT\",\n  \"author\": \"fixture\",\n  \"keywords\": [],\n  \"repository\": \"fixture\",\n  \"homepage\": \"base\",\n  \"private\": false\n}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "4f45b4b7d937226c31da730ada23da51a2e8755a"
+     ],
+     "rc": 0,
+     "stdout": "{\n  \"version\": \"1.3.0\",\n  \"name\": \"fixture\",\n  \"homepage\": \"own\",\n  \"description\": \"fixture\",\n  \"license\": \"MIT\",\n  \"author\": \"fixture\",\n  \"keywords\": [],\n  \"repository\": \"fixture\",\n  \"private\": false\n}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2f1df04cfb74863f4cbc446258f953e65e7d842c"
+     ],
+     "rc": 0,
+     "stdout": "{\n  \"version\": \"1.2.3\",\n  \"name\": \"fixture\",\n  \"description\": \"fixture\",\n  \"license\": \"MIT\",\n  \"author\": \"fixture\",\n  \"keywords\": [],\n  \"repository\": \"fixture\",\n  \"private\": false\n}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "4f45b4b7d937226c31da730ada23da51a2e8755a"
+     ],
+     "rc": 0,
+     "stdout": "{\n  \"version\": \"1.3.0\",\n  \"name\": \"fixture\",\n  \"homepage\": \"own\",\n  \"description\": \"fixture\",\n  \"license\": \"MIT\",\n  \"author\": \"fixture\",\n  \"keywords\": [],\n  \"repository\": \"fixture\",\n  \"private\": false\n}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "58c80fe1d6cf0c3ad1e8878f1330c8299c9493e4"
+     ],
+     "rc": 0,
+     "stdout": "{\n  \"version\": \"1.4.0\",\n  \"name\": \"fixture\",\n  \"description\": \"fixture\",\n  \"license\": \"MIT\",\n  \"author\": \"fixture\",\n  \"keywords\": [],\n  \"repository\": \"fixture\",\n  \"homepage\": \"base\",\n  \"private\": false\n}\n"
+    },
+    {
+     "git": [
+      "merge-file",
+      "--stdout",
+      "<ours>",
+      "<base>",
+      "<theirs>"
+     ],
+     "rc": 0,
+     "stdout": "{\n  \"version\": \"0.0.0\",\n  \"name\": \"fixture\",\n  \"homepage\": \"own\",\n  \"description\": \"fixture\",\n  \"license\": \"MIT\",\n  \"author\": \"fixture\",\n  \"keywords\": [],\n  \"repository\": \"fixture\",\n  \"homepage\": \"base\",\n  \"private\": false\n}\n",
+     "inputs": [
+      "{\n  \"version\": \"0.0.0\",\n  \"name\": \"fixture\",\n  \"homepage\": \"own\",\n  \"description\": \"fixture\",\n  \"license\": \"MIT\",\n  \"author\": \"fixture\",\n  \"keywords\": [],\n  \"repository\": \"fixture\",\n  \"private\": false\n}\n",
+      "{\n  \"version\": \"0.0.0\",\n  \"name\": \"fixture\",\n  \"description\": \"fixture\",\n  \"license\": \"MIT\",\n  \"author\": \"fixture\",\n  \"keywords\": [],\n  \"repository\": \"fixture\",\n  \"private\": false\n}\n",
+      "{\n  \"version\": \"0.0.0\",\n  \"name\": \"fixture\",\n  \"description\": \"fixture\",\n  \"license\": \"MIT\",\n  \"author\": \"fixture\",\n  \"keywords\": [],\n  \"repository\": \"fixture\",\n  \"homepage\": \"base\",\n  \"private\": false\n}\n"
+     ]
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "0b703b429fdc9d12adaefb7cddf0c7d134a394c8",
+      "2171a9235c854196be14000672501aff20ed5518"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 58c80fe c96acf1 M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "2171a9235c854196be14000672501aff20ed5518",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob c96acf134ad7f6ac9e2eade76527f41b4a34bd2a\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "c96acf134ad7f6ac9e2eade76527f41b4a34bd2a"
+     ],
+     "rc": 0,
+     "stdout": "{\n<<<<<<< dd5c074e009bf8c24f447fd205cceadff9b9ebfd\n  \"version\": \"1.3.0\",\n=======\n  \"version\": \"1.4.0\",\n>>>>>>> 0b703b429fdc9d12adaefb7cddf0c7d134a394c8\n  \"name\": \"fixture\",\n  \"homepage\": \"own\",\n  \"description\": \"fixture\",\n  \"license\": \"MIT\",\n  \"author\": \"fixture\",\n  \"keywords\": [],\n  \"repository\": \"fixture\",\n  \"homepage\": \"base\",\n  \"private\": false\n}\n"
+    },
+    {
+     "git": [
+      "merge-base",
+      "dd5c074e009bf8c24f447fd205cceadff9b9ebfd",
+      "0b703b429fdc9d12adaefb7cddf0c7d134a394c8"
+     ],
+     "rc": 0,
+     "stdout": "20d19c63fd6f5a8583c10a4120212c4b4d048c90\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "20d19c63fd6f5a8583c10a4120212c4b4d048c90",
+      "0b703b429fdc9d12adaefb7cddf0c7d134a394c8",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "mixed": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "b0da04e4aeb0656625d457a25653dbee28ee05e0",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "653486cb6fbca101f11902b4ad312c8abe0553ca",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "b0da04e4aeb0656625d457a25653dbee28ee05e0\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "653486cb6fbca101f11902b4ad312c8abe0553ca"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "653486cb6fbca101f11902b4ad312c8abe0553ca\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "b0da04e4aeb0656625d457a25653dbee28ee05e0",
+      "653486cb6fbca101f11902b4ad312c8abe0553ca"
+     ],
+     "rc": 1,
+     "stdout": "0f8f0427ad62bd7b2bfdf9421a0458f188ed1b4b\u0000100644 3367afdbbf91e638efe983616377c60477cc6612 1\tsrc/own\u0000100644 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 2\tsrc/own\u0000100644 9566806731ad115fdfbd5dc756c622aeb7198b23 3\tsrc/own\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 48ffdd9685e92244c84d9b60be4932c487856975 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "0f8f0427ad62bd7b2bfdf9421a0458f188ed1b4b^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "653486cb6fbca101f11902b4ad312c8abe0553ca",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "merge-file",
+      "--stdout",
+      "<ours>",
+      "<base>",
+      "<theirs>"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"0.0.0\",\"name\":\"own\"}\n",
+     "inputs": [
+      "{\"version\":\"0.0.0\",\"name\":\"own\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n"
+     ]
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "653486cb6fbca101f11902b4ad312c8abe0553ca",
+      "0f8f0427ad62bd7b2bfdf9421a0458f188ed1b4b"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 9566806 3f84433 M\u0000src/own\u0000:100644 100644 2c04e8a 4a222f7 M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "merge-base",
+      "b0da04e4aeb0656625d457a25653dbee28ee05e0",
+      "653486cb6fbca101f11902b4ad312c8abe0553ca"
+     ],
+     "rc": 0,
+     "stdout": "cf44bddd619708c4e6d8eac408ec27f54b09bc7f\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "cf44bddd619708c4e6d8eac408ec27f54b09bc7f",
+      "653486cb6fbca101f11902b4ad312c8abe0553ca",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "new-base": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "b0da04e4aeb0656625d457a25653dbee28ee05e0",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "4cc7e1f71b3409bc7d285ce8058c11f54699dee7",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "b0da04e4aeb0656625d457a25653dbee28ee05e0\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "4cc7e1f71b3409bc7d285ce8058c11f54699dee7"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "4cc7e1f71b3409bc7d285ce8058c11f54699dee7\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "b0da04e4aeb0656625d457a25653dbee28ee05e0",
+      "4cc7e1f71b3409bc7d285ce8058c11f54699dee7"
+     ],
+     "rc": 1,
+     "stdout": "ab124e01a2f7f4aded71a6cb2bdfa1201efa8612\u0000100644 3367afdbbf91e638efe983616377c60477cc6612 1\tsrc/own\u0000100644 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 2\tsrc/own\u0000100644 9566806731ad115fdfbd5dc756c622aeb7198b23 3\tsrc/own\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 48ffdd9685e92244c84d9b60be4932c487856975 2\tversion.json\u0000100644 11cfa7e43b8e6080bd39333c82e413cdb06f51a2 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "ab124e01a2f7f4aded71a6cb2bdfa1201efa8612^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "4cc7e1f71b3409bc7d285ce8058c11f54699dee7",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 11cfa7e43b8e6080bd39333c82e413cdb06f51a2\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "11cfa7e43b8e6080bd39333c82e413cdb06f51a2"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"2.7.9\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "11cfa7e43b8e6080bd39333c82e413cdb06f51a2"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"2.7.9\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "merge-file",
+      "--stdout",
+      "<ours>",
+      "<base>",
+      "<theirs>"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"0.0.0\",\"name\":\"own\"}\n",
+     "inputs": [
+      "{\"version\":\"0.0.0\",\"name\":\"own\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n"
+     ]
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "4cc7e1f71b3409bc7d285ce8058c11f54699dee7",
+      "ab124e01a2f7f4aded71a6cb2bdfa1201efa8612"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 9566806 3225e2c M\u0000src/own\u0000:100644 100644 11cfa7e 7150d4b M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "merge-base",
+      "b0da04e4aeb0656625d457a25653dbee28ee05e0",
+      "4cc7e1f71b3409bc7d285ce8058c11f54699dee7"
+     ],
+     "rc": 0,
+     "stdout": "cf44bddd619708c4e6d8eac408ec27f54b09bc7f\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "cf44bddd619708c4e6d8eac408ec27f54b09bc7f",
+      "4cc7e1f71b3409bc7d285ce8058c11f54699dee7",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "no-declaration": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ]
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "c3895e890a8d4bfb7d4e1184466a3f62459a07a5",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "321cf5b924a43d2cf14700f23ac471ed278224cb",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "c3895e890a8d4bfb7d4e1184466a3f62459a07a5\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "321cf5b924a43d2cf14700f23ac471ed278224cb"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "321cf5b924a43d2cf14700f23ac471ed278224cb\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "c3895e890a8d4bfb7d4e1184466a3f62459a07a5",
+      "321cf5b924a43d2cf14700f23ac471ed278224cb"
+     ],
+     "rc": 1,
+     "stdout": "9ba18fa5689cf4670bb4a566e20284b4eb48c3af\u0000100644 3367afdbbf91e638efe983616377c60477cc6612 1\tsrc/own\u0000100644 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 2\tsrc/own\u0000100644 9566806731ad115fdfbd5dc756c622aeb7198b23 3\tsrc/own\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "9ba18fa5689cf4670bb4a566e20284b4eb48c3af^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    }
+   ]
+  },
+  "residual-carried": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "lib/**"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "330f0e2af3c37333cbf3ff3038cb4721de44419d",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "e36fc5149ea99e8d669677fcad53294ce644cfc1",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "330f0e2af3c37333cbf3ff3038cb4721de44419d\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "e36fc5149ea99e8d669677fcad53294ce644cfc1"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "e36fc5149ea99e8d669677fcad53294ce644cfc1\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "330f0e2af3c37333cbf3ff3038cb4721de44419d",
+      "e36fc5149ea99e8d669677fcad53294ce644cfc1"
+     ],
+     "rc": 1,
+     "stdout": "1563e676dd4fcb2166fe819d13ff28b94b045228\u0000100644 3367afdbbf91e638efe983616377c60477cc6612 1\tsrc/own\u0000100644 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 2\tsrc/own\u0000100644 9566806731ad115fdfbd5dc756c622aeb7198b23 3\tsrc/own\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 48ffdd9685e92244c84d9b60be4932c487856975 2\tversion.json\u0000100644 637cd89e8a375ddf89d6a36347fc614214961b06 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "1563e676dd4fcb2166fe819d13ff28b94b045228^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "e36fc5149ea99e8d669677fcad53294ce644cfc1",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 637cd89e8a375ddf89d6a36347fc614214961b06\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "637cd89e8a375ddf89d6a36347fc614214961b06"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"base\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "637cd89e8a375ddf89d6a36347fc614214961b06"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"base\"}\n"
+    },
+    {
+     "git": [
+      "merge-file",
+      "--stdout",
+      "<ours>",
+      "<base>",
+      "<theirs>"
+     ],
+     "rc": 1,
+     "stdout": "<<<<<<< ours\n{\"version\":\"0.0.0\",\"name\":\"own\"}\n=======\n{\"version\":\"0.0.0\",\"name\":\"base\"}\n>>>>>>> theirs\n",
+     "inputs": [
+      "{\"version\":\"0.0.0\",\"name\":\"own\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"base\"}\n"
+     ],
+     "stderr": ""
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "e36fc5149ea99e8d669677fcad53294ce644cfc1",
+      "1563e676dd4fcb2166fe819d13ff28b94b045228"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 9566806 841881c M\u0000src/own\u0000:100644 100644 637cd89 85a6ad1 M\u0000version.json\u0000"
+    }
+   ]
+  },
+  "residual-member": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "1154dd59b1fc4cc6e5236c41d013aee950998751",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "fed6e9ce525354d394d95213d1272d776e21e22f",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "1154dd59b1fc4cc6e5236c41d013aee950998751\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "fed6e9ce525354d394d95213d1272d776e21e22f"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "fed6e9ce525354d394d95213d1272d776e21e22f\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "1154dd59b1fc4cc6e5236c41d013aee950998751",
+      "fed6e9ce525354d394d95213d1272d776e21e22f"
+     ],
+     "rc": 1,
+     "stdout": "3e2330dfa266f8cb614af1e0835df7e394b74323\u0000100644 3367afdbbf91e638efe983616377c60477cc6612 1\tsrc/own\u0000100644 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 2\tsrc/own\u0000100644 9566806731ad115fdfbd5dc756c622aeb7198b23 3\tsrc/own\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 48ffdd9685e92244c84d9b60be4932c487856975 2\tversion.json\u0000100644 637cd89e8a375ddf89d6a36347fc614214961b06 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "3e2330dfa266f8cb614af1e0835df7e394b74323^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "fed6e9ce525354d394d95213d1272d776e21e22f",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 637cd89e8a375ddf89d6a36347fc614214961b06\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "637cd89e8a375ddf89d6a36347fc614214961b06"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"base\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "637cd89e8a375ddf89d6a36347fc614214961b06"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"base\"}\n"
+    },
+    {
+     "git": [
+      "merge-file",
+      "--stdout",
+      "<ours>",
+      "<base>",
+      "<theirs>"
+     ],
+     "rc": 1,
+     "stdout": "<<<<<<< ours\n{\"version\":\"0.0.0\",\"name\":\"own\"}\n=======\n{\"version\":\"0.0.0\",\"name\":\"base\"}\n>>>>>>> theirs\n",
+     "inputs": [
+      "{\"version\":\"0.0.0\",\"name\":\"own\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"base\"}\n"
+     ],
+     "stderr": ""
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "fed6e9ce525354d394d95213d1272d776e21e22f",
+      "3e2330dfa266f8cb614af1e0835df7e394b74323"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 9566806 c94ac6d M\u0000src/own\u0000:100644 100644 637cd89 85a2ce6 M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "3e2330dfa266f8cb614af1e0835df7e394b74323",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 85a2ce66dc508db41cac32b6be6166b48d1d3381\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "85a2ce66dc508db41cac32b6be6166b48d1d3381"
+     ],
+     "rc": 0,
+     "stdout": "<<<<<<< 1154dd59b1fc4cc6e5236c41d013aee950998751\n{\"version\":\"1.3.0\",\"name\":\"own\"}\n=======\n{\"version\":\"1.4.0\",\"name\":\"base\"}\n>>>>>>> fed6e9ce525354d394d95213d1272d776e21e22f\n"
+    },
+    {
+     "git": [
+      "merge-base",
+      "1154dd59b1fc4cc6e5236c41d013aee950998751",
+      "fed6e9ce525354d394d95213d1272d776e21e22f"
+     ],
+     "rc": 0,
+     "stdout": "4bb482bd40091f82979056bd886a85632ba84adb\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "4bb482bd40091f82979056bd886a85632ba84adb",
+      "fed6e9ce525354d394d95213d1272d776e21e22f",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "residual-unreadable": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "lib/**"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "0d0d6b2b7d8d1cb2937b220834484fbb6a6f3cf7",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "baee63af1558e3117e769cac25e8ab744432b091",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "0d0d6b2b7d8d1cb2937b220834484fbb6a6f3cf7\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "baee63af1558e3117e769cac25e8ab744432b091"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "baee63af1558e3117e769cac25e8ab744432b091\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "0d0d6b2b7d8d1cb2937b220834484fbb6a6f3cf7",
+      "baee63af1558e3117e769cac25e8ab744432b091"
+     ],
+     "rc": 1,
+     "stdout": "7ee02e9267352e3cf5a9ecbe09e4e58069a3d807\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 7c504910f458b5a0da8f0ed19adfad728fc2714b 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "7ee02e9267352e3cf5a9ecbe09e4e58069a3d807^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "baee63af1558e3117e769cac25e8ab744432b091",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "7c504910f458b5a0da8f0ed19adfad728fc2714b"
+     ],
+     "rc": 0,
+     "stdout": "invalid JSON\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "7c504910f458b5a0da8f0ed19adfad728fc2714b"
+     ],
+     "rc": 0,
+     "stdout": "invalid JSON\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "baee63af1558e3117e769cac25e8ab744432b091",
+      "7ee02e9267352e3cf5a9ecbe09e4e58069a3d807"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 100644 2c04e8a f9a18b4 M\u0000version.json\u0000"
+    }
+   ]
+  },
+  "shipped-deletion": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/other"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "1a56b7b5a6793d584294b3516a314520873f423e",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "4234b9c0464836cf8c5aa91c00bad627c8a78a30",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "1a56b7b5a6793d584294b3516a314520873f423e\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "4234b9c0464836cf8c5aa91c00bad627c8a78a30"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "4234b9c0464836cf8c5aa91c00bad627c8a78a30\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "1a56b7b5a6793d584294b3516a314520873f423e",
+      "4234b9c0464836cf8c5aa91c00bad627c8a78a30"
+     ],
+     "rc": 1,
+     "stdout": "2bf18b69d7c3071bdfca524be559caf678802c0e\u0000100644 3367afdbbf91e638efe983616377c60477cc6612 1\tsrc/other\u0000100644 8c75c7bc8f5b715e38a9fb5e9e9e8295f829c70c 3\tsrc/other\u0000100644 6cda95c7e7e1d9021393c98b510d9c0d990129a8 1\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 2\tversion.json\u0000100644 76cbf604969471979da2b160c036db754b855ee4 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "2bf18b69d7c3071bdfca524be559caf678802c0e^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "4234b9c0464836cf8c5aa91c00bad627c8a78a30",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 76cbf604969471979da2b160c036db754b855ee4\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "76cbf604969471979da2b160c036db754b855ee4"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.5.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "6cda95c7e7e1d9021393c98b510d9c0d990129a8"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "76cbf604969471979da2b160c036db754b855ee4"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.5.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "merge-file",
+      "--stdout",
+      "<ours>",
+      "<base>",
+      "<theirs>"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+     "inputs": [
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n"
+     ]
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "4234b9c0464836cf8c5aa91c00bad627c8a78a30",
+      "2bf18b69d7c3071bdfca524be559caf678802c0e"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 100644 76cbf60 fc8e749 M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "merge-base",
+      "1a56b7b5a6793d584294b3516a314520873f423e",
+      "4234b9c0464836cf8c5aa91c00bad627c8a78a30"
+     ],
+     "rc": 0,
+     "stdout": "3d16e2a85ac6512e896b9c771ae365f7764e47b9\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "3d16e2a85ac6512e896b9c771ae365f7764e47b9",
+      "4234b9c0464836cf8c5aa91c00bad627c8a78a30",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "shipped-field-conflict": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "064a9cf3e83a3bd13d0508bd8d8771b37af6ceb4",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "5238f9a426c445003a74dff42d8402105e77aaab",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "064a9cf3e83a3bd13d0508bd8d8771b37af6ceb4\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "5238f9a426c445003a74dff42d8402105e77aaab"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "5238f9a426c445003a74dff42d8402105e77aaab\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "064a9cf3e83a3bd13d0508bd8d8771b37af6ceb4",
+      "5238f9a426c445003a74dff42d8402105e77aaab"
+     ],
+     "rc": 1,
+     "stdout": "b5cfff5bde401089a755c0289cbf70c65627f1bc\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 6cda95c7e7e1d9021393c98b510d9c0d990129a8 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "b5cfff5bde401089a755c0289cbf70c65627f1bc^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "5238f9a426c445003a74dff42d8402105e77aaab",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "6cda95c7e7e1d9021393c98b510d9c0d990129a8"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "6cda95c7e7e1d9021393c98b510d9c0d990129a8"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "merge-file",
+      "--stdout",
+      "<ours>",
+      "<base>",
+      "<theirs>"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+     "inputs": [
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n"
+     ]
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "5238f9a426c445003a74dff42d8402105e77aaab",
+      "b5cfff5bde401089a755c0289cbf70c65627f1bc"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 100644 2c04e8a 59fefee M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "merge-base",
+      "064a9cf3e83a3bd13d0508bd8d8771b37af6ceb4",
+      "5238f9a426c445003a74dff42d8402105e77aaab"
+     ],
+     "rc": 0,
+     "stdout": "d3151d8a88b01a0584f42411aabcc16e5a28078b\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "d3151d8a88b01a0584f42411aabcc16e5a28078b",
+      "5238f9a426c445003a74dff42d8402105e77aaab",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "spaces": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "a space \u96ea.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "91d2ba16286f12459fbbc14528e7fb2af2559132",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "a0d620687152b5cc86bbe122433bf793d1fb3b8d",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "91d2ba16286f12459fbbc14528e7fb2af2559132\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "a0d620687152b5cc86bbe122433bf793d1fb3b8d"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "a0d620687152b5cc86bbe122433bf793d1fb3b8d\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "91d2ba16286f12459fbbc14528e7fb2af2559132",
+      "a0d620687152b5cc86bbe122433bf793d1fb3b8d"
+     ],
+     "rc": 1,
+     "stdout": "acf63a3ea7d2886183f6e4846b8a196e3a9d8377\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\ta space \u96ea.json\u0000100644 48ffdd9685e92244c84d9b60be4932c487856975 2\ta space \u96ea.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\ta space \u96ea.json\u0000100644 30e1159c2f1fd676ea022d8706d20dd76b8338b6 1\tsource space \u96ea.txt\u0000100644 b19a1e93bec1317dc6097229e12afaffbfa74dc2 2\tsource space \u96ea.txt\u0000100644 950b81b7eee953d050aa05a641f8e056c85dd1bd 3\tsource space \u96ea.txt\u0000100644 3367afdbbf91e638efe983616377c60477cc6612 1\tsrc/own\u0000100644 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 2\tsrc/own\u0000100644 9566806731ad115fdfbd5dc756c622aeb7198b23 3\tsrc/own\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "acf63a3ea7d2886183f6e4846b8a196e3a9d8377^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "a0d620687152b5cc86bbe122433bf793d1fb3b8d",
+      "--",
+      ":(literal)a space \u96ea.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\ta space \u96ea.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "48ffdd9685e92244c84d9b60be4932c487856975"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"own\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "merge-file",
+      "--stdout",
+      "<ours>",
+      "<base>",
+      "<theirs>"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"0.0.0\",\"name\":\"own\"}\n",
+     "inputs": [
+      "{\"version\":\"0.0.0\",\"name\":\"own\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n"
+     ]
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "a0d620687152b5cc86bbe122433bf793d1fb3b8d",
+      "acf63a3ea7d2886183f6e4846b8a196e3a9d8377"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 2c04e8a 5bdf981 M\u0000a space \u96ea.json\u0000:100644 100644 950b81b bd4fc5e M\u0000source space \u96ea.txt\u0000:100644 100644 9566806 b50fea0 M\u0000src/own\u0000"
+    },
+    {
+     "git": [
+      "merge-base",
+      "91d2ba16286f12459fbbc14528e7fb2af2559132",
+      "a0d620687152b5cc86bbe122433bf793d1fb3b8d"
+     ],
+     "rc": 0,
+     "stdout": "574034af5ea9c57dcdd405f431795c54a70872f1\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "574034af5ea9c57dcdd405f431795c54a70872f1",
+      "a0d620687152b5cc86bbe122433bf793d1fb3b8d",
+      "--",
+      ":(literal)a space \u96ea.json"
+     ],
+     "rc": 0,
+     "stdout": "a space \u96ea.json\u0000"
+    }
+   ]
+  },
+  "unchanged-file": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "e03eb51f7a2e9e2d21b7037369035fdc873305f5",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "36ebfeefe8542985f0e7f19f8a61a5dfd1d03313",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "e03eb51f7a2e9e2d21b7037369035fdc873305f5\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "36ebfeefe8542985f0e7f19f8a61a5dfd1d03313"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "36ebfeefe8542985f0e7f19f8a61a5dfd1d03313\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "e03eb51f7a2e9e2d21b7037369035fdc873305f5",
+      "36ebfeefe8542985f0e7f19f8a61a5dfd1d03313"
+     ],
+     "rc": 1,
+     "stdout": "743b4c47cb5d8441fec5ada5b34abfe4ae29d564\u0000100644 3367afdbbf91e638efe983616377c60477cc6612 1\tsrc/own\u0000100644 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 2\tsrc/own\u0000100644 9566806731ad115fdfbd5dc756c622aeb7198b23 3\tsrc/own\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "743b4c47cb5d8441fec5ada5b34abfe4ae29d564^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "36ebfeefe8542985f0e7f19f8a61a5dfd1d03313",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob ea0a7e3358ba872c59acab5545f270fe18bead96\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "36ebfeefe8542985f0e7f19f8a61a5dfd1d03313",
+      "743b4c47cb5d8441fec5ada5b34abfe4ae29d564"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 9566806 4193d0e M\u0000src/own\u0000"
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "743b4c47cb5d8441fec5ada5b34abfe4ae29d564",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob ea0a7e3358ba872c59acab5545f270fe18bead96\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "merge-base",
+      "e03eb51f7a2e9e2d21b7037369035fdc873305f5",
+      "36ebfeefe8542985f0e7f19f8a61a5dfd1d03313"
+     ],
+     "rc": 0,
+     "stdout": "72cb67b374377295ca82c52e3bd77ced8749781e\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "72cb67b374377295ca82c52e3bd77ced8749781e",
+      "36ebfeefe8542985f0e7f19f8a61a5dfd1d03313",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": ""
+    }
+   ]
+  },
+  "unsupported-add-add": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "443dcb7ec9182a04217c8c7a24eb772151de8d00",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "5526bcb8beddf64a893cd03bf06d9184b10d7727",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "e690ff22978e36cda1a8557d97e26473b4523124\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "5526bcb8beddf64a893cd03bf06d9184b10d7727"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "5526bcb8beddf64a893cd03bf06d9184b10d7727\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "e690ff22978e36cda1a8557d97e26473b4523124",
+      "5526bcb8beddf64a893cd03bf06d9184b10d7727"
+     ],
+     "rc": 1,
+     "stdout": "e1fe2a7c8f3805f5787671da8742ca557bc11dfd\u0000100644 6cda95c7e7e1d9021393c98b510d9c0d990129a8 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "e1fe2a7c8f3805f5787671da8742ca557bc11dfd^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "5526bcb8beddf64a893cd03bf06d9184b10d7727",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "6cda95c7e7e1d9021393c98b510d9c0d990129a8"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "5526bcb8beddf64a893cd03bf06d9184b10d7727",
+      "e1fe2a7c8f3805f5787671da8742ca557bc11dfd"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 2c04e8a cf64568 M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "e1fe2a7c8f3805f5787671da8742ca557bc11dfd",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob cf6456833292919a4039336273a9a8d68fe719f4\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "cf6456833292919a4039336273a9a8d68fe719f4"
+     ],
+     "rc": 0,
+     "stdout": "<<<<<<< e690ff22978e36cda1a8557d97e26473b4523124\n{\"version\":\"1.3.0\",\"name\":\"fixture\"}\n=======\n{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n>>>>>>> 5526bcb8beddf64a893cd03bf06d9184b10d7727\n"
+    },
+    {
+     "git": [
+      "merge-base",
+      "e690ff22978e36cda1a8557d97e26473b4523124",
+      "5526bcb8beddf64a893cd03bf06d9184b10d7727"
+     ],
+     "rc": 0,
+     "stdout": "74d25f55bed18fdfc0ec32bba729ff110af1595e\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "74d25f55bed18fdfc0ec32bba729ff110af1595e",
+      "5526bcb8beddf64a893cd03bf06d9184b10d7727",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "unsupported-delete": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "2f1d58324c72aa6102fc43459c4f59098c598f55",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "5e82bfe88fd57ade46e95d3ff2c15ace8c8eab26",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "e1a442d7e7b8f18880f223132e67a2f9257f04c8\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "5e82bfe88fd57ade46e95d3ff2c15ace8c8eab26"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "5e82bfe88fd57ade46e95d3ff2c15ace8c8eab26\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "e1a442d7e7b8f18880f223132e67a2f9257f04c8",
+      "5e82bfe88fd57ade46e95d3ff2c15ace8c8eab26"
+     ],
+     "rc": 1,
+     "stdout": "22bdd26e85aaaa5d34787c4fee2cfd19cdd3ba00\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "22bdd26e85aaaa5d34787c4fee2cfd19cdd3ba00^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "5e82bfe88fd57ade46e95d3ff2c15ace8c8eab26",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "5e82bfe88fd57ade46e95d3ff2c15ace8c8eab26",
+      "22bdd26e85aaaa5d34787c4fee2cfd19cdd3ba00"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000"
+    },
+    {
+     "git": [
+      "merge-base",
+      "e1a442d7e7b8f18880f223132e67a2f9257f04c8",
+      "5e82bfe88fd57ade46e95d3ff2c15ace8c8eab26"
+     ],
+     "rc": 0,
+     "stdout": "8de64ec41038ef5ebc6ccf4f53edbe4ed79671f6\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "8de64ec41038ef5ebc6ccf4f53edbe4ed79671f6",
+      "5e82bfe88fd57ade46e95d3ff2c15ace8c8eab26",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "unsupported-invalid-json": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "cbab54f89252640051b5f6c7bccbedab228c22e7",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "40eb976e470002b3042b20e71a386bb84a05f141",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "7ba8d19b3530b72f12655299c0fc84de05329efc\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "40eb976e470002b3042b20e71a386bb84a05f141"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "40eb976e470002b3042b20e71a386bb84a05f141\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "7ba8d19b3530b72f12655299c0fc84de05329efc",
+      "40eb976e470002b3042b20e71a386bb84a05f141"
+     ],
+     "rc": 1,
+     "stdout": "e499692e02cb9a2b929bae2ab8ed4c801cfb3d84\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 7c504910f458b5a0da8f0ed19adfad728fc2714b 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "e499692e02cb9a2b929bae2ab8ed4c801cfb3d84^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "40eb976e470002b3042b20e71a386bb84a05f141",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "7c504910f458b5a0da8f0ed19adfad728fc2714b"
+     ],
+     "rc": 0,
+     "stdout": "invalid JSON\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "7c504910f458b5a0da8f0ed19adfad728fc2714b"
+     ],
+     "rc": 0,
+     "stdout": "invalid JSON\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "40eb976e470002b3042b20e71a386bb84a05f141",
+      "e499692e02cb9a2b929bae2ab8ed4c801cfb3d84"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 100644 2c04e8a 3002b5c M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "e499692e02cb9a2b929bae2ab8ed4c801cfb3d84",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 3002b5c272cad0241ce29fc30a4f18700ba3c917\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "3002b5c272cad0241ce29fc30a4f18700ba3c917"
+     ],
+     "rc": 0,
+     "stdout": "<<<<<<< 7ba8d19b3530b72f12655299c0fc84de05329efc\ninvalid JSON\n=======\n{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n>>>>>>> 40eb976e470002b3042b20e71a386bb84a05f141\n"
+    },
+    {
+     "git": [
+      "merge-base",
+      "7ba8d19b3530b72f12655299c0fc84de05329efc",
+      "40eb976e470002b3042b20e71a386bb84a05f141"
+     ],
+     "rc": 0,
+     "stdout": "4dda3646353a4ab5ca440d74c91ba53390bc1358\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "4dda3646353a4ab5ca440d74c91ba53390bc1358",
+      "40eb976e470002b3042b20e71a386bb84a05f141",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "unsupported-mode": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "83fb6307f39e958515ac69e21e3889d095a5bd9a",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "d0727f19afd2ce18dc5481a038565693e7b772d7",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "95c32f81cec6608260a626f8b38571b74e1fad94\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "d0727f19afd2ce18dc5481a038565693e7b772d7"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "d0727f19afd2ce18dc5481a038565693e7b772d7\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "95c32f81cec6608260a626f8b38571b74e1fad94",
+      "d0727f19afd2ce18dc5481a038565693e7b772d7"
+     ],
+     "rc": 1,
+     "stdout": "cc0c2a749cefe13728aa3637f0214dd8987f5213\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100755 6cda95c7e7e1d9021393c98b510d9c0d990129a8 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "cc0c2a749cefe13728aa3637f0214dd8987f5213^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "d0727f19afd2ce18dc5481a038565693e7b772d7",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "6cda95c7e7e1d9021393c98b510d9c0d990129a8"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "d0727f19afd2ce18dc5481a038565693e7b772d7",
+      "cc0c2a749cefe13728aa3637f0214dd8987f5213"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 100755 2c04e8a 8356ea6 M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "merge-base",
+      "95c32f81cec6608260a626f8b38571b74e1fad94",
+      "d0727f19afd2ce18dc5481a038565693e7b772d7"
+     ],
+     "rc": 0,
+     "stdout": "ebc1923a279779e545abc231f3c4a8ee01009fe3\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "ebc1923a279779e545abc231f3c4a8ee01009fe3",
+      "d0727f19afd2ce18dc5481a038565693e7b772d7",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "unsupported-symlink": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "80ae95647d39fd84f845fd601083434af6bf1cdf",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "9d10a445442eec2f7b9bfd7979b75ed6d51f1f86",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "458d01056559737f4e4e4323f38a77361ade7c63\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "9d10a445442eec2f7b9bfd7979b75ed6d51f1f86"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "9d10a445442eec2f7b9bfd7979b75ed6d51f1f86\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "458d01056559737f4e4e4323f38a77361ade7c63",
+      "9d10a445442eec2f7b9bfd7979b75ed6d51f1f86"
+     ],
+     "rc": 1,
+     "stdout": "07707180bd5467c1ba0f9a2da445c9415dbd2ee5\u0000120000 4414025192f28e1f710bf02cf3c55a0cf05b3f2a 2\tversion.json\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json~9d10a445442eec2f7b9bfd7979b75ed6d51f1f86\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json~9d10a445442eec2f7b9bfd7979b75ed6d51f1f86\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "07707180bd5467c1ba0f9a2da445c9415dbd2ee5^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "9d10a445442eec2f7b9bfd7979b75ed6d51f1f86",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "4414025192f28e1f710bf02cf3c55a0cf05b3f2a"
+     ],
+     "rc": 0,
+     "stdout": "own\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "9d10a445442eec2f7b9bfd7979b75ed6d51f1f86",
+      "07707180bd5467c1ba0f9a2da445c9415dbd2ee5"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 120000 2c04e8a 4414025 T\u0000version.json\u0000:000000 100644 0000000 2c04e8a A\u0000version.json~9d10a445442eec2f7b9bfd7979b75ed6d51f1f86\u0000"
+    },
+    {
+     "git": [
+      "merge-base",
+      "458d01056559737f4e4e4323f38a77361ade7c63",
+      "9d10a445442eec2f7b9bfd7979b75ed6d51f1f86"
+     ],
+     "rc": 0,
+     "stdout": "c55e3d871af9ff30956706c15be7f08ae6fb05f2\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "c55e3d871af9ff30956706c15be7f08ae6fb05f2",
+      "9d10a445442eec2f7b9bfd7979b75ed6d51f1f86",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  },
+  "version-only": {
+   "branch": "tradecraft/12-fixture",
+   "prospective": false,
+   "rules": {
+    "schema_version": 1,
+    "rules": [
+     {
+      "include": [
+       "src/**",
+       "version.json"
+      ],
+      "exclude": []
+     }
+    ],
+    "version": {
+     "path": "version.json",
+     "field": "version",
+     "increment": "minor"
+    }
+   },
+   "asked": [
+    {
+     "get": "repos/example/product/pulls/7",
+     "answer": {
+      "number": 7,
+      "state": "open",
+      "draft": true,
+      "mergeable": true,
+      "mergeable_state": "clean",
+      "head": {
+       "sha": "303ed36d32af50d567378fbdbb4f903fd2f021bb",
+       "ref": "tradecraft/12-fixture",
+       "repo": {
+        "full_name": "example/product"
+       }
+      },
+      "base": {
+       "sha": "0630d4df474e1f8b911bb854d9e0136155ac1e4e",
+       "ref": "main",
+       "repo": {
+        "id": 1,
+        "full_name": "example/product"
+       }
+      }
+     }
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--verify",
+      "HEAD^{commit}"
+     ],
+     "rc": 0,
+     "stdout": "cf810503cce0618962952c420b5966a5335c9295\n"
+    },
+    {
+     "get": "repos/example/product/git/ref/heads/main",
+     "answer": {
+      "object": {
+       "sha": "0630d4df474e1f8b911bb854d9e0136155ac1e4e"
+      }
+     }
+    },
+    {
+     "git": [
+      "remote"
+     ],
+     "rc": 0,
+     "stdout": "origin\n"
+    },
+    {
+     "git": [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}"
+     ],
+     "rc": 0,
+     "stdout": "origin/tradecraft/12-fixture\n"
+    },
+    {
+     "git": [
+      "fetch",
+      "--no-tags",
+      "origin",
+      "refs/heads/main"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "rev-parse",
+      "FETCH_HEAD"
+     ],
+     "rc": 0,
+     "stdout": "0630d4df474e1f8b911bb854d9e0136155ac1e4e\n"
+    },
+    {
+     "git": [
+      "merge-tree",
+      "--write-tree",
+      "--no-messages",
+      "-z",
+      "cf810503cce0618962952c420b5966a5335c9295",
+      "0630d4df474e1f8b911bb854d9e0136155ac1e4e"
+     ],
+     "rc": 1,
+     "stdout": "0675752fd0c8ab355beed3bcda258685e480d863\u0000100644 ea0a7e3358ba872c59acab5545f270fe18bead96 1\tversion.json\u0000100644 6cda95c7e7e1d9021393c98b510d9c0d990129a8 2\tversion.json\u0000100644 2c04e8ac7314282a5996a95f89108570c5263eca 3\tversion.json\u0000",
+     "stderr": ""
+    },
+    {
+     "git": [
+      "cat-file",
+      "-e",
+      "0675752fd0c8ab355beed3bcda258685e480d863^{tree}"
+     ],
+     "rc": 0,
+     "stdout": ""
+    },
+    {
+     "git": [
+      "ls-tree",
+      "-z",
+      "--full-tree",
+      "0630d4df474e1f8b911bb854d9e0136155ac1e4e",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "100644 blob 2c04e8ac7314282a5996a95f89108570c5263eca\tversion.json\u0000"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "6cda95c7e7e1d9021393c98b510d9c0d990129a8"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "ea0a7e3358ba872c59acab5545f270fe18bead96"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.2.3\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "6cda95c7e7e1d9021393c98b510d9c0d990129a8"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.3.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "cat-file",
+      "blob",
+      "2c04e8ac7314282a5996a95f89108570c5263eca"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"1.4.0\",\"name\":\"fixture\"}\n"
+    },
+    {
+     "git": [
+      "merge-file",
+      "--stdout",
+      "<ours>",
+      "<base>",
+      "<theirs>"
+     ],
+     "rc": 0,
+     "stdout": "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+     "inputs": [
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n",
+      "{\"version\":\"0.0.0\",\"name\":\"fixture\"}\n"
+     ]
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--raw",
+      "-z",
+      "0630d4df474e1f8b911bb854d9e0136155ac1e4e",
+      "0675752fd0c8ab355beed3bcda258685e480d863"
+     ],
+     "rc": 0,
+     "stdout": ":100644 100644 3367afd 4414025 M\u0000src/own\u0000:100644 100644 2c04e8a a0cc067 M\u0000version.json\u0000"
+    },
+    {
+     "git": [
+      "merge-base",
+      "cf810503cce0618962952c420b5966a5335c9295",
+      "0630d4df474e1f8b911bb854d9e0136155ac1e4e"
+     ],
+     "rc": 0,
+     "stdout": "d1b03abd5afe65802952139b733efbe259825f5c\n"
+    },
+    {
+     "git": [
+      "diff",
+      "--no-renames",
+      "--name-only",
+      "-z",
+      "d1b03abd5afe65802952139b733efbe259825f5c",
+      "0630d4df474e1f8b911bb854d9e0136155ac1e4e",
+      "--",
+      ":(literal)version.json"
+     ],
+     "rc": 0,
+     "stdout": "version.json\u0000"
+    }
+   ]
+  }
+ }
+}
